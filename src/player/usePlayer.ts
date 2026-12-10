@@ -1,0 +1,449 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import Hls, { type Level } from 'hls.js'
+import type { Prefs, QualityPref } from '../lib/prefs'
+
+export interface QualityOption {
+  index: number
+  height: number
+  label: string
+  bitrate: number
+}
+
+export interface TrackOption {
+  index: number
+  label: string
+  lang?: string
+}
+
+export interface PlayerSnapshot {
+  ready: boolean
+  playing: boolean
+  buffering: boolean
+  needsGesture: boolean
+  error: string | null
+  /** pozycja w sekundach od początku okna DVR */
+  windowStart: number
+  windowEnd: number
+  currentTime: number
+  /** ile sekund za żywą krawędzią */
+  behind: number
+  /** opóźnienie do live przy odtwarzaniu (s) */
+  latency: number
+  isLive: boolean
+  qualities: QualityOption[]
+  /** poziom aktualnie dekodowany (indeks w qualities) lub -1 */
+  activeLevel: number
+  audioTracks: TrackOption[]
+  activeAudio: number
+  captionTracks: TrackOption[]
+  activeCaption: number
+  bandwidth: number
+  bufferAhead: number
+  dropped: number
+  mode: 'hls.js' | 'native'
+}
+
+const EMPTY: PlayerSnapshot = {
+  ready: false,
+  playing: false,
+  buffering: true,
+  needsGesture: false,
+  error: null,
+  windowStart: 0,
+  windowEnd: 0,
+  currentTime: 0,
+  behind: 0,
+  latency: 0,
+  isLive: true,
+  qualities: [],
+  activeLevel: -1,
+  audioTracks: [],
+  activeAudio: 0,
+  captionTracks: [],
+  activeCaption: -1,
+  bandwidth: 0,
+  bufferAhead: 0,
+  dropped: 0,
+  mode: 'hls.js',
+}
+
+/** Konfiguracja hls.js: niskie opóźnienie + okno DVR z bufora wstecznego. */
+export function hlsConfig(lowLatency: boolean) {
+  return {
+    enableWorker: true,
+    lowLatencyMode: true,
+    backBufferLength: 90,
+    maxBufferLength: lowLatency ? 8 : 20,
+    maxMaxBufferLength: 30,
+    liveSyncDurationCount: lowLatency ? 2 : 4,
+    liveMaxLatencyDurationCount: lowLatency ? 5 : 10,
+    maxLiveSyncPlaybackRate: lowLatency ? 1.15 : 1.05,
+    startFragPrefetch: true,
+    abrEwmaDefaultEstimate: 2_500_000,
+    abrBandWidthFactor: 0.9,
+    abrBandWidthUpFactor: 0.65,
+    manifestLoadingMaxRetry: 4,
+    levelLoadingMaxRetry: 6,
+    fragLoadingMaxRetry: 8,
+    nudgeMaxRetry: 6,
+  }
+}
+
+/** Z listy leveli wybiera te, które pokażemy w menu (najwyżej po jednym na wysokość). */
+export function toQualityOptions(levels: Level[]): QualityOption[] {
+  const byHeight = new Map<number, QualityOption>()
+  levels.forEach((l, index) => {
+    const height = l.height || 0
+    if (!height) return
+    const prev = byHeight.get(height)
+    if (!prev || l.bitrate > prev.bitrate) byHeight.set(height, { index, height, label: `${height}p`, bitrate: l.bitrate })
+  })
+  return [...byHeight.values()].sort((a, b) => b.height - a.height)
+}
+
+/** Start ABR na 720p (lub najbliższym niższym); gdy nie ma żadnego ≤720 — najniższy. */
+export function pickStartLevel(opts: QualityOption[], dataSaver: boolean): number {
+  if (!opts.length) return -1
+  const cap = dataSaver ? 480 : 720
+  const ok = opts.filter((o) => o.height <= cap)
+  return (ok[0] ?? opts[opts.length - 1]).index
+}
+
+function connectionHintCap(): number | null {
+  const c = (navigator as unknown as { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+  if (!c) return null
+  if (c.saveData) return 480
+  if (c.effectiveType === '2g' || c.effectiveType === 'slow-2g') return 240
+  if (c.effectiveType === '3g') return 480
+  return null
+}
+
+function trackLabel(t: { name?: string; lang?: string }, i: number): string {
+  return t.name || t.lang?.toUpperCase() || `Ścieżka ${i + 1}`
+}
+
+export interface UsePlayer {
+  state: PlayerSnapshot
+  togglePlay(): void
+  play(): void
+  pause(): void
+  seekTo(t: number): void
+  seekBy(d: number): void
+  goLive(): void
+  setVolume(v: number): void
+  setMuted(m: boolean): void
+  setQuality(q: QualityPref): void
+  setAudio(i: number): void
+  setCaption(i: number): void
+  setLowLatency(on: boolean): void
+  setDataSaver(on: boolean): void
+  reload(): void
+}
+
+export function usePlayer(
+  videoRef: RefObject<HTMLVideoElement | null>,
+  src: string,
+  prefs: Prefs,
+  onPrefs: (patch: Partial<Prefs>) => void,
+): UsePlayer {
+  const [state, setState] = useState<PlayerSnapshot>(EMPTY)
+  const hlsRef = useRef<Hls | null>(null)
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
+  const optsRef = useRef<QualityOption[]>([])
+  const [nonce, setNonce] = useState(0)
+  const stallSince = useRef<number | null>(null)
+
+  const applyCap = useCallback(() => {
+    const hls = hlsRef.current
+    if (!hls) return
+    const p = prefsRef.current
+    const opts = optsRef.current
+    if (p.quality !== 'auto') {
+      const want = opts.find((o) => o.height === p.quality) ?? opts.find((o) => o.height < (p.quality as number)) ?? opts[opts.length - 1]
+      // ręczny wybór: natychmiast (currentLevel czyści bufor), bez czekania na kolejne segmenty
+      if (want) hls.currentLevel = want.index
+      hls.autoLevelCapping = -1
+      return
+    }
+    hls.nextLevel = -1
+    const hint = connectionHintCap()
+    const cap = Math.min(p.dataSaver ? 480 : 9999, hint ?? 9999)
+    if (cap === 9999) {
+      hls.autoLevelCapping = -1
+    } else {
+      const allowed = opts.filter((o) => o.height <= cap)
+      hls.autoLevelCapping = (allowed[0] ?? opts[opts.length - 1])?.index ?? -1
+    }
+  }, [])
+
+  // (re)tworzenie playera przy zmianie źródła / reload
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !src) return
+    let disposed = false
+    setState({ ...EMPTY })
+    stallSince.current = null
+    video.volume = prefsRef.current.volume
+    video.muted = prefsRef.current.muted
+
+    const tryPlay = () => {
+      video.play().then(
+        () => setState((s) => ({ ...s, needsGesture: false })),
+        () => {
+          // autoplay z dźwiękiem zablokowany -> start bez dźwięku + znacznik
+          video.muted = true
+          video.play().then(
+            () => setState((s) => ({ ...s, needsGesture: true })),
+            () => setState((s) => ({ ...s, needsGesture: true, playing: false })),
+          )
+        },
+      )
+    }
+
+    if (Hls.isSupported()) {
+      const hls = new Hls(hlsConfig(prefsRef.current.lowLatency))
+      hlsRef.current = hls
+      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        const opts = toQualityOptions(data.levels)
+        optsRef.current = opts
+        const p = prefsRef.current
+        if (p.quality === 'auto') {
+          hls.startLevel = pickStartLevel(opts, p.dataSaver)
+        }
+        applyCap()
+        setState((s) => ({ ...s, ready: true, qualities: opts }))
+        tryPlay()
+      })
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_e, d) => {
+        const lv = hls.levels[d.level]
+        const idx = optsRef.current.findIndex((o) => o.height === lv?.height)
+        setState((s) => ({ ...s, activeLevel: idx }))
+      })
+      hls.on(Hls.Events.AUDIO_TRACKS_UPDATED, (_e, d) => {
+        setState((s) => ({
+          ...s,
+          audioTracks: d.audioTracks.map((t, i) => ({ index: i, label: trackLabel(t, i), lang: t.lang })),
+          activeAudio: hls.audioTrack,
+        }))
+      })
+      hls.on(Hls.Events.AUDIO_TRACK_SWITCHED, () => setState((s) => ({ ...s, activeAudio: hls.audioTrack })))
+      hls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, (_e, d) => {
+        const tracks = d.subtitleTracks.map((t, i) => ({ index: i, label: trackLabel(t, i), lang: t.lang }))
+        const want = prefsRef.current.captions
+        let active = -1
+        if (want) {
+          const i = tracks.findIndex((t) => t.lang === want)
+          if (i >= 0) active = i
+        }
+        hls.subtitleTrack = active
+        hls.subtitleDisplay = active >= 0
+        setState((s) => ({ ...s, captionTracks: tracks, activeCaption: active }))
+      })
+      hls.on(Hls.Events.ERROR, (_e, data) => {
+        if (disposed || !data.fatal) return
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          // 404 / brak manifestu = kanał offline; pozostałe błędy sieci spróbuj wznowić
+          const code = data.response?.code
+          if (code === 404 || code === 403) {
+            setState((s) => ({ ...s, error: 'Ten kanał nie nadaje w tej chwili.' }))
+            hls.destroy()
+            return
+          }
+          setState((s) => ({ ...s, buffering: true }))
+          setTimeout(() => !disposed && hls.startLoad(), 1000)
+        } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError()
+        } else {
+          setState((s) => ({ ...s, error: 'Nie udało się załadować strumienia.' }))
+          hls.destroy()
+        }
+      })
+      hls.attachMedia(video)
+      hls.loadSource(src)
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      // natywne HLS (Safari/iOS bez MSE): jakości/ścieżki zarządza system
+      video.src = src
+      setState((s) => ({ ...s, mode: 'native', ready: true }))
+      tryPlay()
+    } else {
+      setState((s) => ({ ...s, error: 'Ta przeglądarka nie obsługuje HLS.' }))
+    }
+
+    const onWaiting = () => setState((s) => ({ ...s, buffering: true }))
+    const onPlaying = () => setState((s) => ({ ...s, buffering: false, playing: true }))
+    const onPause = () => setState((s) => ({ ...s, playing: false }))
+    const onCanPlay = () => setState((s) => ({ ...s, buffering: false }))
+    const onErr = () => {
+      if (hlsRef.current) return
+      setState((s) => ({ ...s, error: 'Błąd odtwarzania.' }))
+    }
+    video.addEventListener('waiting', onWaiting)
+    video.addEventListener('playing', onPlaying)
+    video.addEventListener('pause', onPause)
+    video.addEventListener('canplay', onCanPlay)
+    video.addEventListener('error', onErr)
+
+    const online = () => hlsRef.current?.startLoad()
+    window.addEventListener('online', online)
+
+    const tick = window.setInterval(() => {
+      const hls = hlsRef.current
+      let ws = 0
+      let we = 0
+      const seek = video.seekable
+      if (seek.length) {
+        ws = seek.start(0)
+        we = seek.end(seek.length - 1)
+      }
+      if (video.buffered.length) ws = Math.min(ws || Infinity, video.buffered.start(0))
+      if (!Number.isFinite(ws)) ws = 0
+      const edge = hls?.liveSyncPosition && hls.liveSyncPosition > 0 ? Math.max(hls.liveSyncPosition, we - 1) : we
+      const behind = Math.max(0, we - video.currentTime)
+      const q = (video as HTMLVideoElement & { getVideoPlaybackQuality?: () => VideoPlaybackQuality }).getVideoPlaybackQuality?.()
+      let ahead = 0
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.currentTime >= video.buffered.start(i) && video.currentTime <= video.buffered.end(i)) ahead = video.buffered.end(i) - video.currentTime
+      }
+      // watchdog: zawieszony bufor > 10 s -> restart ładowania
+      if (video.readyState < 3 && !video.paused && !video.ended) {
+        stallSince.current ??= Date.now()
+        if (Date.now() - stallSince.current > 10000) {
+          stallSince.current = Date.now()
+          hls?.startLoad()
+          if (hls && behind > 4) video.currentTime = Math.max(ws, edge - 2)
+        }
+      } else {
+        stallSince.current = null
+      }
+      setState((s) =>
+        s.error
+          ? s
+          : {
+              ...s,
+              windowStart: ws,
+              windowEnd: we,
+              currentTime: video.currentTime,
+              behind,
+              latency: hls?.latency ?? behind,
+              isLive: behind < 3,
+              bandwidth: hls?.bandwidthEstimate ?? 0,
+              bufferAhead: ahead,
+              dropped: q?.droppedVideoFrames ?? 0,
+              playing: !video.paused,
+              activeLevel: hls && hls.currentLevel >= 0 ? optsRef.current.findIndex((o) => o.height === hls.levels[hls.currentLevel]?.height) : s.activeLevel,
+            },
+      )
+    }, 400)
+
+    return () => {
+      disposed = true
+      window.clearInterval(tick)
+      window.removeEventListener('online', online)
+      video.removeEventListener('waiting', onWaiting)
+      video.removeEventListener('playing', onPlaying)
+      video.removeEventListener('pause', onPause)
+      video.removeEventListener('canplay', onCanPlay)
+      video.removeEventListener('error', onErr)
+      hlsRef.current?.destroy()
+      hlsRef.current = null
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [src, nonce, videoRef, applyCap])
+
+  const v = () => videoRef.current
+
+  const goLive = useCallback(() => {
+    const video = v()
+    if (!video) return
+    const hls = hlsRef.current
+    const seek = video.seekable
+    const end = seek.length ? seek.end(seek.length - 1) : video.currentTime
+    video.currentTime = hls?.liveSyncPosition && hls.liveSyncPosition > 0 ? hls.liveSyncPosition : Math.max(0, end - 2)
+    void video.play().catch(() => undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const api: UsePlayer = {
+    state,
+    togglePlay: () => {
+      const video = v()
+      if (!video) return
+      if (video.paused) {
+        video.muted = prefsRef.current.muted
+        void video.play().catch(() => undefined)
+        setState((s) => ({ ...s, needsGesture: false }))
+      } else video.pause()
+    },
+    play: () => void v()?.play().catch(() => undefined),
+    pause: () => v()?.pause(),
+    seekTo: (t) => {
+      const video = v()
+      if (!video) return
+      const lo = state.windowStart
+      const hi = state.windowEnd
+      video.currentTime = Math.min(Math.max(t, lo), hi)
+    },
+    seekBy: (d) => {
+      const video = v()
+      if (!video) return
+      const lo = state.windowStart
+      const hi = state.windowEnd
+      video.currentTime = Math.min(Math.max(video.currentTime + d, lo), hi)
+    },
+    goLive,
+    setVolume: (vol) => {
+      const video = v()
+      const x = Math.min(1, Math.max(0, vol))
+      if (video) {
+        video.volume = x
+        video.muted = x === 0
+      }
+      onPrefs({ volume: x || prefsRef.current.volume, muted: x === 0 })
+    },
+    setMuted: (m) => {
+      const video = v()
+      if (video) video.muted = m
+      onPrefs({ muted: m })
+      setState((s) => ({ ...s, needsGesture: m ? s.needsGesture : false }))
+    },
+    setQuality: (q) => {
+      prefsRef.current = { ...prefsRef.current, quality: q }
+      onPrefs({ quality: q })
+      applyCap()
+    },
+    setAudio: (i) => {
+      if (hlsRef.current) hlsRef.current.audioTrack = i
+    },
+    setCaption: (i) => {
+      const hls = hlsRef.current
+      if (hls) {
+        hls.subtitleTrack = i
+        hls.subtitleDisplay = i >= 0
+      }
+      const lang = i >= 0 ? state.captionTracks[i]?.lang ?? null : null
+      onPrefs({ captions: lang })
+      setState((s) => ({ ...s, activeCaption: i }))
+    },
+    setLowLatency: (on) => {
+      const hls = hlsRef.current
+      if (hls) {
+        const c = hlsConfig(on)
+        hls.config.liveSyncDurationCount = c.liveSyncDurationCount
+        hls.config.liveMaxLatencyDurationCount = c.liveMaxLatencyDurationCount
+        hls.config.maxLiveSyncPlaybackRate = c.maxLiveSyncPlaybackRate
+        hls.config.maxBufferLength = c.maxBufferLength
+      }
+      onPrefs({ lowLatency: on })
+      if (on) goLive()
+    },
+    setDataSaver: (on) => {
+      prefsRef.current = { ...prefsRef.current, dataSaver: on }
+      onPrefs({ dataSaver: on })
+      applyCap()
+    },
+    reload: () => setNonce((n) => n + 1),
+  }
+  return api
+}
