@@ -55,6 +55,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   const hideT = useRef<number | undefined>(undefined)
   const toastT = useRef<number | undefined>(undefined)
 
+  useEffect(() => setMenu(null), [slug])
   const { current } = nowAndNext(epgFor(epg, channel.keys))
   const canPip = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled
   const canCast = typeof HTMLMediaElement !== 'undefined' && 'remote' in HTMLMediaElement.prototype
@@ -193,8 +194,8 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   }
 
   // klawiatura
-  const latest = useRef({ player, toggleFs, pip, prefs, seekBy, say })
-  latest.current = { player, toggleFs, pip, prefs, seekBy, say }
+  const latest = useRef({ player, toggleFs, pip, prefs, seekBy, say, channels, slug, onSelect })
+  latest.current = { player, toggleFs, pip, prefs, seekBy, say, channels, slug, onSelect }
   useEffect(() => {
     if (controlsOff) return
     const onKey = (e: KeyboardEvent) => {
@@ -268,7 +269,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   // API postMessage zgodne ze starym playerem + zdarzenia stanu dla rodzica
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
-      const d = e.data as { type?: string; volume?: number; active?: boolean; time?: number } | null
+      const d = e.data as { type?: string; volume?: number; active?: boolean; time?: number; slug?: string } | null
       if (!d || typeof d.type !== 'string') return
       const p = latest.current.player
       switch (d.type) {
@@ -278,6 +279,11 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
         case 'setVolume': if (typeof d.volume === 'number') p.setVolume(d.volume / 100); break
         case 'mute': if (typeof d.active === 'boolean') p.setMuted(d.active); break
         case 'seek': if (typeof d.time === 'number' && Number.isFinite(d.time)) p.seekTo(d.time); break
+        case 'channel': {
+          const hit = typeof d.slug === 'string' ? latest.current.channels.find((c) => c.keys.includes(d.slug!.toLowerCase())) : undefined
+          if (hit && hit.slug !== latest.current.slug) latest.current.onSelect(hit.slug)
+          break
+        }
         case 'fullscreen': if (typeof d.active === 'boolean' && d.active !== !!document.fullscreenElement) void latest.current.toggleFs(); break
       }
     }

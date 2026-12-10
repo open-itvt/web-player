@@ -75,6 +75,7 @@ export default function App() {
     savePrefs({ ...loadPrefs(), lastChannel: slug })
   }, [])
 
+  // bez `key`: ten sam element <video>/kontener przeżywa zmianę kanału, więc pełny ekran się nie zamyka
   const View = mobilePage ? MobilePage : Player
-  return <View key={channel.slug} channel={channel} channels={channels} epg={epg} onSelect={select} />
+  return <View channel={channel} channels={channels} epg={epg} onSelect={select} />
 }

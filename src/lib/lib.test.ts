@@ -75,3 +75,14 @@ describe('routing', () => {
     expect(buildUrl(null, '?channel=x&controls=false')).toBe('/?controls=false')
   })
 })
+
+describe('accent theme', () => {
+  it('derives readable shades from a brand hex and rejects bad input', async () => {
+    const { accentVars } = await import('./theme')
+    const v = accentVars('A81414')!
+    expect(v['--accent-strong']).toBe('#A81414')
+    expect(v['--accent-text']).toMatch(/^#[0-9a-f]{6}$/)
+    expect(accentVars('nope')).toBeNull()
+    expect(accentVars('#3B82F6')).not.toBeNull()
+  })
+})
