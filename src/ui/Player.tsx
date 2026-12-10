@@ -39,9 +39,15 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   const s = player.state
 
   const [menu, setMenu] = useState<MenuView | null>(null)
+  const coarse = useMemo(() => window.matchMedia('(pointer: coarse)').matches, [])
   const [fs, setFs] = useState(false)
+  /** „własny” pełny ekran (CSS), gdy natywny nie pozwala obrócić ekranu (iPhone) */
+  const [pseudo, setPseudo] = useState(false)
+  const pseudoRef = useRef(false)
+  const [portrait, setPortrait] = useState(() => window.matchMedia('(orientation: portrait)').matches)
   const [chOpen, setChOpen] = useState(false)
-  const [epgOpen, setEpgOpen] = useState(true)
+  // na telefonie panele (Kanały / Program) w pełnym ekranie są domyślnie zwinięte
+  const [epgOpen, setEpgOpen] = useState(() => !window.matchMedia('(pointer: coarse)').matches)
   const [show, setShow] = useState(true)
   const [compact, setCompact] = useState(false)
   const [toast, setToast] = useState('')
@@ -81,9 +87,17 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
     return () => ro.disconnect()
   }, [])
 
+  useEffect(() => {
+    const mq = window.matchMedia('(orientation: portrait)')
+    const h = () => setPortrait(mq.matches)
+    mq.addEventListener('change', h)
+    return () => mq.removeEventListener('change', h)
+  }, [])
+
   // pełny ekran
   useEffect(() => {
     const on = () => {
+      if (pseudoRef.current) return
       const active = document.fullscreenElement === rootRef.current
       setFs(active)
       if (!active) {
@@ -95,31 +109,51 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
     return () => document.removeEventListener('fullscreenchange', on)
   }, [])
 
+  const leavePseudo = useCallback(() => {
+    pseudoRef.current = false
+    setPseudo(false)
+  }, [])
+
   const toggleFs = useCallback(async () => {
     const el = rootRef.current
     if (!el) return
+    // wyjście
     if (document.fullscreenElement || fs) {
       if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined)
+      leavePseudo()
+      screen.orientation?.unlock?.()
       setFs(false)
       setChOpen(false)
       return
     }
+    const orient = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined
+    const canLock = typeof orient?.lock === 'function'
+    const enterPseudo = () => {
+      pseudoRef.current = true
+      setPseudo(true)
+      setFs(true)
+    }
+    // telefon bez blokady orientacji (iPhone): własny pełny ekran, obrócony w CSS do poziomu
+    if (coarse && !canLock) return enterPseudo()
     if (el.requestFullscreen) {
       try {
         await el.requestFullscreen()
-        if (window.matchMedia('(pointer: coarse)').matches) {
-          const lock = (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> } | undefined)?.lock
-          void lock?.call(screen.orientation, 'landscape').catch(() => undefined)
+        if (coarse) {
+          try {
+            await orient!.lock!('landscape')
+          } catch {
+            // blokada niedostępna: zamień natywny pełny ekran na własny (obracany)
+            await document.exitFullscreen().catch(() => undefined)
+            enterPseudo()
+          }
         }
         return
       } catch {
-        /* spadnij do trybu „udawanego” pełnego ekranu */
+        /* spadnij do własnego pełnego ekranu */
       }
     }
-    const v = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
-    if (v?.webkitEnterFullscreen) v.webkitEnterFullscreen()
-    else setFs(true)
-  }, [fs])
+    enterPseudo()
+  }, [fs, coarse, leavePseudo])
 
   const pip = useCallback(async () => {
     const v = videoRef.current
@@ -188,8 +222,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
       setMenu(null)
       return
     }
-    const rect = e.currentTarget.getBoundingClientRect()
-    const x = (e.clientX - rect.left) / rect.width
+    const x = e.nativeEvent.offsetX / Math.max(1, e.currentTarget.clientWidth)
     if (e.pointerType === 'mouse') {
       if (lastTap.current && Date.now() - lastTap.current.t < 280) {
         window.clearTimeout(tapT.current)
@@ -256,7 +289,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   return (
     <div
       ref={rootRef}
-      className={`player${show || keepVisible ? ' show-chrome' : ''}${compact ? ' compact' : ''}${!show && s.playing ? ' hide-cursor' : ''}`}
+      className={`player${pseudo ? ' pseudo-fs' : ''}${pseudo && coarse && portrait ? ' rot' : ''}${show || keepVisible ? ' show-chrome' : ''}${compact ? ' compact' : ''}${!show && s.playing ? ' hide-cursor' : ''}`}
       tabIndex={-1}
       onPointerMove={(e) => e.pointerType === 'mouse' && poke()}
       onMouseLeave={() => !keepVisible && setShow(false)}

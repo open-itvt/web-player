@@ -140,3 +140,8 @@ button.pill { cursor: pointer; }
 .mpage-list .chan { padding: 10px; }
 .mpage-list .prog { background: var(--panel-2); border: 1px solid rgba(255, 255, 255, .06); border-radius: 10px; padding: 12px; }
 .mpage-list .prog.now { background: var(--accent-soft); border-color: var(--accent); box-shadow: none; }
+
+/* własny pełny ekran (iPhone itp.): na wierzchu, a w pionie obrócony do poziomu */
+.player.pseudo-fs { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 9999; }
+.player.pseudo-fs.rot { inset: auto; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg); }
+.spinner { pointer-events: none; }
