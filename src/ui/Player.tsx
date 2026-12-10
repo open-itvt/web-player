@@ -133,11 +133,20 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
       setPseudo(true)
       setFs(true)
     }
-    // telefon bez blokady orientacji (iPhone): własny pełny ekran, obrócony w CSS do poziomu
-    if (coarse && !canLock) return enterPseudo()
-    if (el.requestFullscreen) {
+    // iPhone (brak Fullscreen API dla elementów i blokady orientacji): prawdziwy, systemowy pełny ekran wideo
+    // (sam się obraca, ma własne kontrolki); własny pełny ekran tylko gdy to niedostępne
+    if (coarse && !canLock) {
+      const v = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null
+      if (v?.webkitEnterFullscreen) {
+        v.webkitEnterFullscreen()
+        return
+      }
+      return enterPseudo()
+    }
+    const request = el.requestFullscreen?.bind(el) ?? (el as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }).webkitRequestFullscreen?.bind(el)
+    if (request) {
       try {
-        await el.requestFullscreen()
+        await request()
         if (coarse) {
           try {
             await orient!.lock!('landscape')
@@ -149,11 +158,12 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
         }
         return
       } catch {
-        /* spadnij do własnego pełnego ekranu */
+        // np. iframe bez allow="fullscreen": nie da się wejść w prawdziwy pełny ekran
+        say('Przeglądarka zablokowała pełny ekran — używam trybu w ramce')
       }
     }
     enterPseudo()
-  }, [fs, coarse, leavePseudo])
+  }, [fs, coarse, leavePseudo, say])
 
   const pip = useCallback(async () => {
     const v = videoRef.current
@@ -202,7 +212,10 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
       else if (k === 'arrowright') sb(10)
       else if (k === 'arrowup') p.setVolume(Math.min(1, (pr.muted ? 0 : pr.volume) + 0.05))
       else if (k === 'arrowdown') p.setVolume(Math.max(0, (pr.muted ? 0 : pr.volume) - 0.05))
-      else if (k === 'escape') setMenu(null)
+      else if (k === 'escape') {
+        if (pseudoRef.current) void f()
+        else setMenu(null)
+      }
       else handled = false
       if (handled) {
         e.preventDefault()

@@ -20,6 +20,7 @@ pnpm build        # tsc + vite build -> dist/
 - PiP, Remote Playback (Cast/AirPlay), pełny ekran (z blokadą poziomu na mobile), oszczędzanie danych, statystyki.
 - W pełnym ekranie panele: **Kanały** (lewy) i **Program/EPG** (prawy).
 - **Mobile pionowo** (≤700 px, portrait): player 16:9 u góry, pod nim nazwa kanału, zakładki **Program** / **Kanały** i lista (wybór kanału wraca do Programu). `?layout=embed` wymusza sam player (np. mały iframe).
+- **Pełny ekran jest prawdziwy** (Fullscreen API): player zajmuje cały ekran, reszta strony znika, wyjście `Esc` / przyciskiem. Wymaga `allow="fullscreen"` na iframe (iVOD ma). Gdy przeglądarka odmówi, player zasygnalizuje to i użyje trybu w ramce (`Esc` też z niego wychodzi). iPhone: systemowy pełny ekran wideo (sam się obraca).
 - **Pełny ekran na telefonie** jest tylko poziomy: Android blokuje orientację na `landscape`, a iPhone (brak blokady) dostaje własny pełny ekran obrócony w CSS. Panele Kanały / Program są tam domyślnie zwinięte (otwierane przyciskami u góry); na desktopie Program jest otwarty.
 - Mobile: duże cele dotyku, podwójne stuknięcie ±10 s, ustawienia jako panel na całym embedzie.
 - Skróty: `Spacja/K` play, `M` wycisz, `F` pełny ekran, `P` PiP, `C` napisy, `L` na żywo, `←/→` ±10 s, `↑/↓` głośność.
