@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { cacheChannels, fetchChannels, FALLBACK_CHANNELS, loadCachedChannels, resolveChannel, type Channel } from './lib/channels'
 import { fetchEpg, type EpgMap } from './lib/epg'
 import { loadPrefs, savePrefs } from './lib/prefs'
+import MobilePage, { useMobilePage } from './ui/MobilePage'
 import Player from './ui/Player'
 
 /**
@@ -30,6 +31,7 @@ export default function App() {
   const [loc, setLoc] = useState(() => parseLocation(window.location.pathname, window.location.search))
   const [channels, setChannels] = useState<Channel[]>(() => loadCachedChannels() ?? FALLBACK_CHANNELS)
   const [epg, setEpg] = useState<EpgMap>({})
+  const mobilePage = useMobilePage()
 
   // kanały i EPG z API; odświeżane, więc nowe kanały pojawiają się bez zmian w playerze
   useEffect(() => {
@@ -73,5 +75,6 @@ export default function App() {
     savePrefs({ ...loadPrefs(), lastChannel: slug })
   }, [])
 
-  return <Player key={channel.slug} channel={channel} channels={channels} epg={epg} onSelect={select} />
+  const View = mobilePage ? MobilePage : Player
+  return <View key={channel.slug} channel={channel} channels={channels} epg={epg} onSelect={select} />
 }
