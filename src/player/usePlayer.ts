@@ -246,7 +246,7 @@ export function usePlayer(
           // 404 / brak manifestu = kanał offline; pozostałe błędy sieci spróbuj wznowić
           const code = data.response?.code
           if (code === 404 || code === 403) {
-            setState((s) => ({ ...s, error: 'Ten kanał nie nadaje w tej chwili.' }))
+            setState((s) => ({ ...s, error: 'Kanał w tej chwili nic nie nadaje' }))
             hls.destroy()
             return
           }
