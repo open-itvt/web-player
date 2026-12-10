@@ -394,6 +394,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
                 max={1}
                 step={0.01}
                 value={prefs.muted ? 0 : prefs.volume}
+                style={{ '--p': `${(prefs.muted ? 0 : prefs.volume) * 100}%` } as React.CSSProperties}
                 onChange={(e) => player.setVolume(Number(e.target.value))}
                 aria-label="Głośność"
               />
