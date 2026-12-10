@@ -147,3 +147,12 @@ button.pill { cursor: pointer; }
 .player.pseudo-fs { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 9999; }
 .player.pseudo-fs.rot { inset: auto; top: 0; left: 100vw; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: rotate(90deg); }
 .spinner { pointer-events: none; }
+
+/* pasek pozycji: ciemniejszy (wypełnienie = ciemny akcent, tło toru przygaszone) */
+.seekrow input[type='range'] { -webkit-appearance: none; appearance: none; background: transparent; cursor: pointer; }
+.seekrow input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent-strong) var(--p, 0%), rgba(255, 255, 255, .16) var(--p, 0%)); }
+.seekrow input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .16); }
+.seekrow input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent-strong); }
+.seekrow input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--accent-strong); border: 2px solid #d1d5db; }
+.seekrow input[type='range']::-moz-range-thumb { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-strong); border: 2px solid #d1d5db; }
+.seekrow input[type='range']:disabled { opacity: .5; cursor: default; }

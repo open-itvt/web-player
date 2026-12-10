@@ -303,6 +303,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
   const qualityTag = prefs.quality === 'auto' ? `AUTO${activeH ? ` · ${activeH}p` : ''}` : `${prefs.quality}p`
   const timeLabel = s.isLive ? `Opóźnienie ${s.latency.toFixed(1)} s` : `${fmtBehind(s.behind)} za live`
   const canSeek = s.windowEnd - s.windowStart > 1
+  const seekPct = canSeek ? Math.min(100, Math.max(0, ((s.currentTime - s.windowStart) / (s.windowEnd - s.windowStart)) * 100)) : 100
   const caption = s.mode === 'native' ? '' : ''
 
   return (
@@ -369,6 +370,7 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
                 step={0.1}
                 value={Math.min(Math.max(s.currentTime, s.windowStart), Math.max(s.windowEnd, s.windowStart + 1))}
                 disabled={!canSeek}
+                style={{ '--p': `${seekPct}%` } as React.CSSProperties}
                 onChange={(e) => player.seekTo(Number(e.target.value))}
                 aria-label="Pozycja w oknie wstecz"
               />
