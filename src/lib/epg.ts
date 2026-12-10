@@ -20,7 +20,7 @@ export function parseEpg(json: unknown): EpgMap {
     const c = ch as Record<string, unknown>
     const name = typeof c.name === 'string' ? c.name : typeof c.id === 'string' ? c.id : ''
     if (!name) continue
-    const slug = typeof c.id === 'string' && !c.name ? c.id : slugify(name)
+    const slug = slugify(name)
     const items = Array.isArray(c.epg) ? (c.epg as Record<string, unknown>[]) : []
     const progs: Programme[] = []
     for (const p of items) {
@@ -37,8 +37,16 @@ export function parseEpg(json: unknown): EpgMap {
     }
     progs.sort((a, b) => a.start - b.start)
     out[slug] = progs
+    if (typeof c.id === 'string' && c.id) out[c.id.toLowerCase()] = progs
+    out[name.toLowerCase()] = progs
   }
   return out
+}
+
+/** EPG dla kanału: szuka po wszystkich jego kluczach (id, slug, nazwa). */
+export function epgFor(epg: EpgMap, keys: string[]): Programme[] {
+  for (const k of keys) if (epg[k]) return epg[k]
+  return []
 }
 
 export function nowAndNext(progs: Programme[] | undefined, now = Date.now()) {

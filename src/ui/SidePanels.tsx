@@ -1,5 +1,5 @@
 import type { Channel } from '../lib/channels'
-import { nowAndNext, type EpgMap } from '../lib/epg'
+import { epgFor, nowAndNext, type EpgMap } from '../lib/epg'
 
 interface Props {
   channels: Channel[]
@@ -13,8 +13,9 @@ interface Props {
 const fmt = (t: number) => new Date(t).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
 
 export default function SidePanels({ channels, epg, slug, channelsOpen, epgOpen, onSelect }: Props) {
-  const name = channels.find((c) => c.slug === slug)?.name ?? slug
-  const progs = epg[slug] ?? []
+  const cur = channels.find((c) => c.slug === slug)
+  const name = cur?.name ?? slug
+  const progs = epgFor(epg, cur?.keys ?? [slug])
   const now = Date.now()
   const { current } = nowAndNext(progs, now)
   const upcoming = progs.filter((p) => p.end > now).slice(0, 8)
@@ -25,7 +26,7 @@ export default function SidePanels({ channels, epg, slug, channelsOpen, epgOpen,
         <h3>KANAŁY</h3>
         {channels.map((c) => (
           <button key={c.slug} className={`chan${c.slug === slug ? ' sel' : ''}`} onClick={() => onSelect(c.slug)}>
-            <span className="logo">{c.slug === 'itvt' ? 'iTVT' : 'LIVE'}</span>
+            <span className="logo">{c.logo ? <img src={c.logo} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 6 }} /> : c.name.slice(0, 4).toUpperCase()}</span>
             <span>
               <div className="n">{c.name}</div>
               {c.description && <div className="d">{c.description}</div>}

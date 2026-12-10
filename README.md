@@ -23,12 +23,16 @@ pnpm build        # tsc + vite build -> dist/
 - Skróty: `Spacja/K` play, `M` wycisz, `F` pełny ekran, `P` PiP, `C` napisy, `L` na żywo, `←/→` ±10 s, `↑/↓` głośność.
 - Preferencje w `localStorage` (głośność, jakość, napisy, tryb opóźnienia, ostatni kanał).
 
-## Adresy
+## Adresy i dane z API
 
-- `/channels/<slug>` — kanał; `/` → ostatni lub `itvt`.
-- Strumień: `https://video-itv.itvt.xyz/live/<slug>/index.m3u8` (`VITE_STREAM_BASE`).
-- API: `https://api.itvt.xyz/api/channels`, `/api/epg` (`VITE_API_BASE`). Parser przyjmuje listę oraz `{channels:[…]}`; przy błędzie wraca do wbudowanych `itvt` i `o-stream`.
-- Parametry: `?controls=false` (bez UI), `?muted=1`. `?src=<m3u8>` tylko w dev lub przy buildzie z `VITE_ALLOW_SRC=1`.
+Player dopasowuje się do API automatycznie — nie ma w nim na sztywno listy kanałów:
+
+- **`/`** — kanoniczny adres. Kanał wybiera się sam: ostatnio oglądany, a gdy go nie ma w API — pierwszy z `/api/channels`. `?channel=<id|slug|nazwa>` wskazuje kanał (bez względu na wielkość liter).
+- **`/watch`** i **`/channels/<slug>`** — wsteczna zgodność: przekierowują na `/` (stary slug zamienia się na `/?channel=<slug>`, więc stare linki nadal otwierają właściwy kanał). Nieznany kanał → domyślny.
+- **Kanały**: `GET /api/channels` (lista albo `{channels:[…]}`), odświeżane co 60 s, cache w `localStorage` (start bez czekania na sieć). Z wpisu bierze `id/slug/nazwę`, opis, `logo`, a jeśli API poda adres HLS (`streamUrl`/`hlsUrl`/`stream`/`playlist`/`url`) — używa go; w przeciwnym razie `https://video-itv.itvt.xyz/live/<slug>/index.m3u8` (`VITE_STREAM_BASE`).
+- **EPG**: `GET /api/epg`, co 5 min; dopasowanie do kanału po id, slugu lub nazwie.
+- Gdy API nie odpowiada: ostatnia zapamiętana lista, a w ostateczności wbudowane `itvt` i `o-stream`.
+- Parametry: `?controls=false` (bez UI), `?muted=1`. `?src=<m3u8>` tylko w dev lub przy buildzie z `VITE_ALLOW_SRC=1`. `VITE_API_BASE` zmienia adres API.
 
 ## API postMessage (zgodne ze starym playerem)
 

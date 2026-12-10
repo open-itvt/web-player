@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseChannels, slugify } from './channels'
+import { parseChannels, resolveChannel, slugify } from './channels'
+import { buildUrl, parseLocation } from '../App'
 import { nowAndNext, parseEpg } from './epg'
 import { pickStartLevel, toQualityOptions } from '../player/usePlayer'
 import type { Level } from 'hls.js'
@@ -7,7 +8,7 @@ import type { Level } from 'hls.js'
 describe('parseChannels', () => {
   it('accepts a bare array and {channels:[]}', () => {
     const item = { id: 'itvt', name: 'iTVT', slug: 'itvt' }
-    expect(parseChannels([item])).toEqual([{ slug: 'itvt', name: 'iTVT', description: undefined }])
+    expect(parseChannels([item])[0]).toMatchObject({ slug: 'itvt', name: 'iTVT' })
     expect(parseChannels({ channels: [item], tz: 'Europe/Warsaw' })).toHaveLength(1)
   })
   it('returns [] for unknown shapes', () => {
@@ -36,5 +37,41 @@ describe('quality', () => {
     expect(o.map((x) => x.height)).toEqual([720, 480, 240])
     expect(o[pickStartLevel(o, false) === 2 ? 0 : 0].height).toBe(720)
     expect(pickStartLevel(o, true)).toBe(1)
+  })
+})
+
+describe('channel resolution (API-driven)', () => {
+  const list = parseChannels({
+    channels: [
+      { id: 'abc1', name: 'iTVT', slug: 'itvt' },
+      { id: 'o1', name: 'Oliwier Stream', slug: 'o-stream', streamUrl: 'https://cdn.example/o/index.m3u8' },
+    ],
+  })
+  it('matches by slug, id or name, case-insensitively', () => {
+    expect(resolveChannel(list, 'O-STREAM', null).channel.slug).toBe('o-stream')
+    expect(resolveChannel(list, 'abc1', null).channel.slug).toBe('itvt')
+    expect(resolveChannel(list, 'Oliwier Stream', null).matched).toBe(true)
+  })
+  it('falls back to last watched, then to the first channel from the API', () => {
+    expect(resolveChannel(list, 'nope', 'o-stream').channel.slug).toBe('o-stream')
+    expect(resolveChannel(list, null, 'gone').channel.slug).toBe('itvt')
+    expect(resolveChannel(list, 'nope', null).matched).toBe(false)
+  })
+  it('takes the stream URL from the API when present', () => {
+    expect(list[1].streamUrl).toBe('https://cdn.example/o/index.m3u8')
+    expect(list[0].streamUrl).toBeUndefined()
+  })
+})
+
+describe('routing', () => {
+  it('maps legacy /channels/<slug> to a channel key', () => {
+    expect(parseLocation('/channels/itvt', '')).toEqual({ key: 'itvt' })
+    expect(parseLocation('/watch', '?channel=o-stream')).toEqual({ key: 'o-stream' })
+    expect(parseLocation('/', '')).toEqual({ key: null })
+  })
+  it('builds canonical URLs and keeps other params', () => {
+    expect(buildUrl(null, '')).toBe('/')
+    expect(buildUrl('itvt', '?muted=1')).toBe('/?muted=1&channel=itvt')
+    expect(buildUrl(null, '?channel=x&controls=false')).toBe('/?controls=false')
   })
 })

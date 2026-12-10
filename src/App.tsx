@@ -1,53 +1,77 @@
-import { useCallback, useEffect, useState } from 'react'
-import { fetchChannels, FALLBACK_CHANNELS, type Channel } from './lib/channels'
-import { DEFAULT_CHANNEL } from './lib/config'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { cacheChannels, fetchChannels, FALLBACK_CHANNELS, loadCachedChannels, resolveChannel, type Channel } from './lib/channels'
 import { fetchEpg, type EpgMap } from './lib/epg'
 import { loadPrefs, savePrefs } from './lib/prefs'
 import Player from './ui/Player'
 
-/** /channels/<slug> -> slug; "/" i "/channels" -> '' (wybierz domyślny). */
-export function slugFromPath(pathname: string): string {
-  const m = pathname.match(/^\/channels\/([^/]+)\/?$/)
-  return m ? decodeURIComponent(m[1]) : ''
+/**
+ * Adresy:
+ *  - `/`            — kanonicznie; kanał wybiera się sam z API (ostatni oglądany albo pierwszy),
+ *                     opcjonalnie `?channel=<id|slug|nazwa>` (np. udostępniony link)
+ *  - `/watch`       — alias `/`
+ *  - `/channels/x`  — stary adres (wsteczna zgodność) -> `/?channel=x`
+ */
+export function parseLocation(pathname: string, search: string): { key: string | null } {
+  const legacy = pathname.match(/^\/channels\/([^/]+)\/?$/)
+  if (legacy) return { key: decodeURIComponent(legacy[1]) }
+  const key = new URLSearchParams(search).get('channel')
+  return { key: key || null }
+}
+
+export function buildUrl(slug: string | null, search: string): string {
+  const q = new URLSearchParams(search)
+  q.delete('channel')
+  if (slug) q.set('channel', slug)
+  const qs = q.toString()
+  return '/' + (qs ? `?${qs}` : '')
 }
 
 export default function App() {
-  const [slug, setSlug] = useState(() => slugFromPath(window.location.pathname))
-  const [channels, setChannels] = useState<Channel[]>(FALLBACK_CHANNELS)
+  const [loc, setLoc] = useState(() => parseLocation(window.location.pathname, window.location.search))
+  const [channels, setChannels] = useState<Channel[]>(() => loadCachedChannels() ?? FALLBACK_CHANNELS)
   const [epg, setEpg] = useState<EpgMap>({})
 
-  const go = useCallback((next: string, replace = false) => {
-    const url = `/channels/${encodeURIComponent(next)}${window.location.search}`
-    if (replace) history.replaceState(null, '', url)
-    else history.pushState(null, '', url)
-    setSlug(next)
-    const p = loadPrefs()
-    savePrefs({ ...p, lastChannel: next })
+  // kanały i EPG z API; odświeżane, więc nowe kanały pojawiają się bez zmian w playerze
+  useEffect(() => {
+    const ctl = new AbortController()
+    const loadChannels = () =>
+      void fetchChannels(ctl.signal).then((list) => {
+        if (!list) return
+        cacheChannels(list)
+        setChannels(list)
+      })
+    const loadEpg = () => void fetchEpg(ctl.signal).then(setEpg)
+    loadChannels()
+    loadEpg()
+    const a = window.setInterval(loadChannels, 60_000)
+    const b = window.setInterval(loadEpg, 5 * 60_000)
+    return () => {
+      ctl.abort()
+      window.clearInterval(a)
+      window.clearInterval(b)
+    }
   }, [])
 
-  // "/" -> ostatni / domyślny kanał
+  const { channel, matched } = useMemo(() => resolveChannel(channels, loc.key, loadPrefs().lastChannel), [channels, loc.key])
+
+  // normalizacja adresu: stare /channels/x i /watch -> /, nieznany kanał -> bez parametru
   useEffect(() => {
-    if (!slug) go(loadPrefs().lastChannel || DEFAULT_CHANNEL, true)
-  }, [slug, go])
+    const wanted = buildUrl(matched ? channel.slug : null, window.location.search)
+    const current = window.location.pathname + window.location.search
+    if (current !== wanted) history.replaceState(null, '', wanted)
+  }, [channel.slug, matched])
 
   useEffect(() => {
-    const onPop = () => setSlug(slugFromPath(window.location.pathname))
+    const onPop = () => setLoc(parseLocation(window.location.pathname, window.location.search))
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  useEffect(() => {
-    const ctl = new AbortController()
-    void fetchChannels(ctl.signal).then(setChannels)
-    const load = () => void fetchEpg(ctl.signal).then(setEpg)
-    load()
-    const t = window.setInterval(load, 5 * 60_000)
-    return () => {
-      ctl.abort()
-      window.clearInterval(t)
-    }
+  const select = useCallback((slug: string) => {
+    history.pushState(null, '', buildUrl(slug, window.location.search))
+    setLoc({ key: slug })
+    savePrefs({ ...loadPrefs(), lastChannel: slug })
   }, [])
 
-  if (!slug) return null
-  return <Player key={slug} slug={slug} channels={channels} epg={epg} onSelect={(s) => go(s)} />
+  return <Player key={channel.slug} channel={channel} channels={channels} epg={epg} onSelect={select} />
 }

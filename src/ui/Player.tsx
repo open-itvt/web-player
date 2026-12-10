@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ALLOW_SRC, streamUrl } from '../lib/config'
 import type { Channel } from '../lib/channels'
-import { nowAndNext, type EpgMap } from '../lib/epg'
+import { epgFor, nowAndNext, type EpgMap } from '../lib/epg'
 import { loadPrefs, savePrefs, type Prefs } from '../lib/prefs'
 import { usePlayer } from '../player/usePlayer'
 import SettingsMenu, { type MenuView } from './SettingsMenu'
@@ -11,7 +11,7 @@ import {
 } from './icons'
 
 interface Props {
-  slug: string
+  channel: Channel
   channels: Channel[]
   epg: EpgMap
   onSelect(slug: string): void
@@ -19,10 +19,11 @@ interface Props {
 
 const fmtBehind = (s: number) => `−${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Player({ slug, channels, epg, onSelect }: Props) {
+export default function Player({ channel, channels, epg, onSelect }: Props) {
+  const slug = channel.slug
   const params = useMemo(() => new URLSearchParams(window.location.search), [])
   const controlsOff = params.get('controls') === 'false'
-  const src = (ALLOW_SRC && params.get('src')) || streamUrl(slug)
+  const src = (ALLOW_SRC && params.get('src')) || channel.streamUrl || streamUrl(slug)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -48,8 +49,7 @@ export default function Player({ slug, channels, epg, onSelect }: Props) {
   const hideT = useRef<number | undefined>(undefined)
   const toastT = useRef<number | undefined>(undefined)
 
-  const channel = channels.find((c) => c.slug === slug)
-  const { current } = nowAndNext(epg[slug])
+  const { current } = nowAndNext(epgFor(epg, channel.keys))
   const canPip = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled
   const canCast = typeof HTMLMediaElement !== 'undefined' && 'remote' in HTMLMediaElement.prototype
 
@@ -244,7 +244,7 @@ export default function Player({ slug, channels, epg, onSelect }: Props) {
   }, [slug, s.playing, s.isLive, s.activeLevel, s.qualities])
 
   useEffect(() => {
-    document.title = `${channel?.name ?? slug} – iTV Player`
+    document.title = `${channel.name} – iTV Player`
   }, [channel, slug])
 
   const activeH = s.qualities[s.activeLevel]?.height
@@ -295,8 +295,8 @@ export default function Player({ slug, channels, epg, onSelect }: Props) {
               </button>
             )}
             <span className={`badge-live${s.isLive ? '' : ' off'}`}><span className="dot" />NA ŻYWO</span>
-            <span className="title">{channel?.name ?? slug}</span>
-            <span className="sub">{current?.title ?? channel?.description ?? ''}</span>
+            <span className="title">{channel.name}</span>
+            <span className="sub">{current?.title ?? channel.description ?? ''}</span>
             <div className="spacer" />
             <span className="tag">{qualityTag}</span>
             {compact && canPip && <button className="ico-btn" onClick={() => void pip()} aria-label="Obraz w obrazie"><PipIcon /></button>}
