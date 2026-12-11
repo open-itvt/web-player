@@ -99,3 +99,13 @@ describe('epg from epg.itvt.xyz (real response shape)', () => {
     expect(nowAndNext(m.itvt, mid).current?.title).toBe('iTVT')
   })
 })
+
+describe('formatDay', () => {
+  const now = new Date(2026, 11, 11, 12, 0).getTime()
+  it('is DD.MM within the current year and DD.MM.YY for another year', async () => {
+    const { formatDay } = await import('./format')
+    expect(formatDay(new Date(2026, 5, 20, 8, 0).getTime(), now)).toBe('20.06')
+    expect(formatDay(new Date(2026, 11, 11, 23, 0).getTime(), now)).toBe('11.12')
+    expect(formatDay(new Date(2027, 0, 1, 0, 0).getTime(), now)).toBe('01.01.27')
+  })
+})

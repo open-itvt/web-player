@@ -1,5 +1,6 @@
 import type { Channel } from '../lib/channels'
 import { epgFor, nowAndNext, type EpgMap } from '../lib/epg'
+import { formatDay, formatTime } from '../lib/format'
 
 interface Props {
   channels: Channel[]
@@ -10,7 +11,6 @@ interface Props {
   onSelect(slug: string): void
 }
 
-const fmt = (t: number) => new Date(t).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })
 
 export function ChannelList({ channels, slug, onSelect }: Pick<Props, 'channels' | 'slug' | 'onSelect'>) {
   return (
@@ -49,7 +49,10 @@ export function ProgramList({ channels, epg, slug }: Pick<Props, 'channels' | 'e
         const pct = Math.min(100, Math.max(0, ((now - p.start) / (p.end - p.start)) * 100))
         return (
           <div key={p.start} className={`prog${isNow ? ' now' : ''}`}>
-            <span className="t">{fmt(p.start)}</span>
+            <span className="t">
+              <small>{formatDay(p.start, now)}</small>
+              {formatTime(p.start)}
+            </span>
             <span className="p" style={{ flex: 1 }}>
               {p.title}
               {p.virtual && <small>blok ciągły</small>}

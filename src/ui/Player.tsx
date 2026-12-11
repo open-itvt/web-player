@@ -374,9 +374,11 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
                 onChange={(e) => player.seekTo(Number(e.target.value))}
                 aria-label="Pozycja w oknie wstecz"
               />
-              <button className={`live-btn${s.isLive ? '' : ' behind'}`} onClick={player.goLive}>
-                {s.isLive ? 'NA ŻYWO' : 'OGLĄDAJ NA ŻYWO'}
-              </button>
+              {!s.isLive && (
+                <button className="live-btn behind" onClick={player.goLive}>
+                  OGLĄDAJ NA ŻYWO
+                </button>
+              )}
             </div>
             <div className="ctrlrow">
               <button className="ico-btn" onClick={player.togglePlay} aria-label={s.playing ? 'Pauza' : 'Odtwarzaj'}>

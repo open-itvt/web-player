@@ -67,6 +67,9 @@ const EMPTY: PlayerSnapshot = {
   mode: 'hls.js',
 }
 
+/** Powyżej tylu sekund za żywą krawędzią pokazujemy przycisk „Oglądaj na żywo”. */
+export const LIVE_THRESHOLD_S = 5.2
+
 /** Konfiguracja hls.js: niskie opóźnienie + okno DVR z bufora wstecznego. */
 export function hlsConfig(lowLatency: boolean) {
   return {
@@ -326,7 +329,7 @@ export function usePlayer(
               currentTime: video.currentTime,
               behind,
               latency: hls?.latency ?? behind,
-              isLive: behind < 3,
+              isLive: behind <= LIVE_THRESHOLD_S,
               bandwidth: hls?.bandwidthEstimate ?? 0,
               bufferAhead: ahead,
               dropped: q?.droppedVideoFrames ?? 0,
