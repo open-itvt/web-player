@@ -32,8 +32,8 @@ Player dopasowuje się do API automatycznie — nie ma w nim na sztywno listy ka
 
 - **`/`** — kanoniczny adres. Kanał wybiera się sam: ostatnio oglądany, a gdy go nie ma w API — pierwszy z `/api/channels`. `?channel=<id|slug|nazwa>` wskazuje kanał (bez względu na wielkość liter).
 - **`/watch`** i **`/channels/<slug>`** — wsteczna zgodność: przekierowują na `/` (stary slug zamienia się na `/?channel=<slug>`, więc stare linki nadal otwierają właściwy kanał). Nieznany kanał → domyślny.
-- **Kanały**: `GET /api/channels` (lista albo `{channels:[…]}`), odświeżane co 60 s, cache w `localStorage` (start bez czekania na sieć). Z wpisu bierze `id/slug/nazwę`, opis, `logo`, a jeśli API poda adres HLS (`streamUrl`/`hlsUrl`/`stream`/`playlist`/`url`) — używa go; w przeciwnym razie `https://video-itv.itvt.xyz/live/<slug>/index.m3u8` (`VITE_STREAM_BASE`).
-- **EPG**: `GET /api/epg`, co 5 min; dopasowanie do kanału po id, slugu lub nazwie.
+- **Kanały**: `GET /api/channels` (same-origin; `vercel.json` przekierowuje na `https://api.itvt.xyz/api/channels`, bo API nie wysyła nagłówków CORS) (lista albo `{channels:[…]}`), odświeżane co 60 s, cache w `localStorage` (start bez czekania na sieć). Z wpisu bierze `id/slug/nazwę`, opis, `logo`, a jeśli API poda adres HLS (`streamUrl`/`hlsUrl`/`stream`/`playlist`/`url`) — używa go; w przeciwnym razie `https://video-itv.itvt.xyz/live/<slug>/index.m3u8` (`VITE_STREAM_BASE`).
+- **EPG**: `GET /api/epg` (same-origin; rewrite na `https://epg.itvt.xyz/api/epg`), co 5 min; dopasowanie do kanału po id, slugu lub nazwie.
 - Gdy API nie odpowiada: ostatnia zapamiętana lista, a w ostateczności wbudowane `itvt` i `o-stream`.
 - Parametry: `?controls=false` (bez UI), `?muted=1`. `?src=<m3u8>` tylko w dev lub przy buildzie z `VITE_ALLOW_SRC=1`. `VITE_API_BASE` zmienia adres API.
 

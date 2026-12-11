@@ -1,13 +1,44 @@
 {
   "rewrites": [
-    { "source": "/assets/(.*)", "destination": "/assets/$1" },
-    { "source": "/(.*)\\.(js|css|ico|png|jpg|svg|woff2?|map)", "destination": "/$1.$2" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    {
+      "source": "/api/epg",
+      "destination": "https://epg.itvt.xyz/api/epg"
+    },
+    {
+      "source": "/api/channels",
+      "destination": "https://api.itvt.xyz/api/channels"
+    },
+    {
+      "source": "/assets/(.*)",
+      "destination": "/assets/$1"
+    },
+    {
+      "source": "/(.*)\\.(js|css|ico|png|jpg|svg|woff2?|map)",
+      "destination": "/$1.$2"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
   ],
   "headers": [
-    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
-    { "source": "/(.*)", "headers": [
-      { "key": "Content-Security-Policy", "value": "frame-ancestors 'self' https://vod.itvt.xyz https://app.itvt.xyz https://*.itvt.xyz" }
-    ] }
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'self' https://vod.itvt.xyz https://app.itvt.xyz https://*.itvt.xyz"
+        }
+      ]
+    }
   ]
 }

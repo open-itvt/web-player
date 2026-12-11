@@ -86,3 +86,16 @@ describe('accent theme', () => {
     expect(accentVars('#3B82F6')).not.toBeNull()
   })
 })
+
+describe('epg from epg.itvt.xyz (real response shape)', () => {
+  it('parses {channels:[{id,name,epg:[…]}], generatedAt} and finds the current block', async () => {
+    const fx = (await import('./__fixtures__/epg-real.json')).default
+    const m = parseEpg(fx)
+    expect(Object.keys(m)).toEqual(expect.arrayContaining(['itvt', 'iTVT'.toLowerCase()]))
+    expect(m.itvt).toHaveLength(3)
+    expect(m.itvt[0].virtual).toBe(true)
+    // „teraz” = blok, który obejmuje podany czas
+    const mid = (m.itvt[0].start + m.itvt[0].end) / 2
+    expect(nowAndNext(m.itvt, mid).current?.title).toBe('iTVT')
+  })
+})

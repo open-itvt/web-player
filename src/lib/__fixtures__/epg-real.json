@@ -1,0 +1,50 @@
+{
+ "channels": [
+  {
+   "id": "itvt",
+   "name": "iTVT",
+   "category": "importowane",
+   "epg": [
+    {
+     "id": "43c76703d32a2bfb85b38878",
+     "channelId": "itvt",
+     "title": "iTVT",
+     "description": null,
+     "start": "2026-12-09T23:00:00.000Z",
+     "end": "2026-12-10T23:00:00.000Z",
+     "category": {
+      "id": "itvt",
+      "name": "iTVT"
+     },
+     "_virtual": true
+    },
+    {
+     "id": "47e5be51cacd10987dd8f9c1",
+     "channelId": "itvt",
+     "title": "iTVT",
+     "description": null,
+     "start": "2026-12-10T23:00:00.000Z",
+     "end": "2026-12-11T11:35:00.000Z",
+     "category": {
+      "id": "itvt",
+      "name": "iTVT"
+     },
+     "_virtual": true
+    },
+    {
+     "id": "xmxiwn8jzvbps",
+     "channelId": "itvt",
+     "title": "Program Testowy Kamila",
+     "description": null,
+     "start": "2026-12-11T11:35:00.000Z",
+     "end": "2026-12-11T12:00:00.000Z",
+     "category": {
+      "id": "inne",
+      "name": "Inne"
+     }
+    }
+   ]
+  }
+ ],
+ "generatedAt": "2026-12-11T11:34:14.621Z"
+}
