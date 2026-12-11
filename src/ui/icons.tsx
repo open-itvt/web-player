@@ -49,3 +49,4 @@ export const ChevronLeft = () => <Svg size={18}><path d="M15 6l-6 6 6 6" /></Svg
 export const CloseIcon = () => <Svg size={18}><path d="M6 6l12 12M18 6L6 18" /></Svg>
 export const ListIcon = () => <Svg size={18}><path d="M4 6h16M4 12h16M4 18h10" /></Svg>
 export const CalendarIcon = () => <Svg size={18}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></Svg>
+export const RefreshIcon = () => <Svg size={18}><path d="M20 11a8 8 0 00-14.9-3M4 5v4h4M4 13a8 8 0 0014.9 3M20 19v-4h-4" /></Svg>

@@ -56,12 +56,13 @@ export function nowAndNext(progs: Programme[] | undefined, now = Date.now()) {
   return { current, next }
 }
 
-export async function fetchEpg(signal?: AbortSignal): Promise<EpgMap> {
+/** Aktualny EPG albo null przy błędzie (wtedy zostaje poprzednie dane). */
+export async function fetchEpg(signal?: AbortSignal): Promise<EpgMap | null> {
   try {
     const res = await fetch(`${API_BASE}/api/epg`, { signal, headers: { Accept: 'application/json' } })
-    if (!res.ok) return {}
+    if (!res.ok) return null
     return parseEpg(await res.json())
   } catch {
-    return {}
+    return null
   }
 }

@@ -10,6 +10,8 @@ interface Props {
   channels: Channel[]
   epg: EpgMap
   onSelect(slug: string): void
+  onRefreshEpg?(): void
+  epgLoading?: boolean
 }
 
 /** Pionowy telefon (wąski i wyższy niż szeroki), chyba że ?layout=embed. */
@@ -30,7 +32,7 @@ export function useMobilePage(): boolean {
 type Tab = 'program' | 'channels'
 
 /** Układ mobilny: player u góry (16:9), pod nim zakładki Program / Kanały. */
-export default function MobilePage({ channel, channels, epg, onSelect }: Props) {
+export default function MobilePage({ channel, channels, epg, onSelect, onRefreshEpg, epgLoading }: Props) {
   const [tab, setTab] = useState<Tab>('program')
   const src = channel.streamUrl || streamUrl(channel.slug)
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
@@ -38,7 +40,7 @@ export default function MobilePage({ channel, channels, epg, onSelect }: Props) 
   return (
     <div className="mpage">
       <div className="mpage-video">
-        <Player channel={channel} channels={channels} epg={epg} onSelect={onSelect} />
+        <Player channel={channel} channels={channels} epg={epg} onSelect={onSelect} onRefreshEpg={onRefreshEpg} epgLoading={epgLoading} />
       </div>
 
       <div className="mpage-info">

@@ -164,3 +164,10 @@ button.pill { cursor: pointer; }
 .seekrow input[type='range']:focus, .seekrow input[type='range']:focus-visible, .ctrlrow input.vol:focus, .ctrlrow input.vol:focus-visible { outline: none; background: transparent; }
 .seekrow input[type='range']:focus-visible::-webkit-slider-thumb, .ctrlrow input.vol:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, .3); }
 .seekrow input[type='range']:focus-visible::-moz-range-thumb, .ctrlrow input.vol:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px rgba(255, 255, 255, .3); }
+
+/* nagłówek panelu Program z przyciskiem odświeżania */
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-head h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-head .ico-btn { width: 36px; height: 36px; }
+.ico-btn.refresh:disabled { cursor: default; }
+.ico-btn.refresh.spin svg { animation: spin .8s linear infinite; }

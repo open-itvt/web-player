@@ -31,6 +31,7 @@ export default function App() {
   const [loc, setLoc] = useState(() => parseLocation(window.location.pathname, window.location.search))
   const [channels, setChannels] = useState<Channel[]>(() => loadCachedChannels() ?? FALLBACK_CHANNELS)
   const [epg, setEpg] = useState<EpgMap>({})
+  const [epgLoading, setEpgLoading] = useState(false)
   const mobilePage = useMobilePage()
 
   // kanały i EPG z API; odświeżane, więc nowe kanały pojawiają się bez zmian w playerze
@@ -42,7 +43,10 @@ export default function App() {
         cacheChannels(list)
         setChannels(list)
       })
-    const loadEpg = () => void fetchEpg(ctl.signal).then(setEpg)
+    const loadEpg = () =>
+      void fetchEpg(ctl.signal).then((m) => {
+        if (m) setEpg(m)
+      })
     loadChannels()
     loadEpg()
     const a = window.setInterval(loadChannels, 60_000)
@@ -77,5 +81,15 @@ export default function App() {
 
   // bez `key`: ten sam element <video>/kontener przeżywa zmianę kanału, więc pełny ekran się nie zamyka
   const View = mobilePage ? MobilePage : Player
-  return <View channel={channel} channels={channels} epg={epg} onSelect={select} />
+  // ręczne odświeżenie EPG (przycisk w panelu Program); kółko kręci się min. 0,6 s, żeby było widać reakcję
+  const refreshEpg = useCallback(() => {
+    setEpgLoading(true)
+    const started = Date.now()
+    void fetchEpg().then((m) => {
+      if (m) setEpg(m)
+      window.setTimeout(() => setEpgLoading(false), Math.max(0, 600 - (Date.now() - started)))
+    })
+  }, [])
+
+  return <View channel={channel} channels={channels} epg={epg} onSelect={select} onRefreshEpg={refreshEpg} epgLoading={epgLoading} />
 }

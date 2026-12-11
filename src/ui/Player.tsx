@@ -15,11 +15,13 @@ interface Props {
   channels: Channel[]
   epg: EpgMap
   onSelect(slug: string): void
+  onRefreshEpg?(): void
+  epgLoading?: boolean
 }
 
 const fmtBehind = (s: number) => `−${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Player({ channel, channels, epg, onSelect }: Props) {
+export default function Player({ channel, channels, epg, onSelect, onRefreshEpg, epgLoading }: Props) {
   const slug = channel.slug
   const params = useMemo(() => new URLSearchParams(window.location.search), [])
   const controlsOff = params.get('controls') === 'false'
@@ -425,7 +427,16 @@ export default function Player({ channel, channels, epg, onSelect }: Props) {
         </div>
       )}
 
-      {fs && !controlsOff && <SidePanels channels={channels} epg={epg} slug={slug} channelsOpen={chOpen} epgOpen={epgOpen} onSelect={onSelect} />}
+      {fs && !controlsOff && <SidePanels
+          channels={channels}
+          epg={epg}
+          slug={slug}
+          channelsOpen={chOpen}
+          epgOpen={epgOpen}
+          onSelect={onSelect}
+          onRefreshEpg={onRefreshEpg}
+          epgLoading={epgLoading}
+        />}
 
       {menu && !controlsOff && (
         <SettingsMenu

@@ -2,6 +2,7 @@ import type { Channel } from "../lib/channels";
 import { epgFor, nowAndNext, type EpgMap } from "../lib/epg";
 import { Fragment } from "react";
 import { formatDay, formatTime } from "../lib/format";
+import { RefreshIcon } from "./icons";
 
 interface Props {
   channels: Channel[];
@@ -10,6 +11,8 @@ interface Props {
   channelsOpen: boolean;
   epgOpen: boolean;
   onSelect(slug: string): void;
+  onRefreshEpg?(): void;
+  epgLoading?: boolean;
 }
 
 export function ChannelList({
@@ -111,6 +114,8 @@ export default function SidePanels({
   channelsOpen,
   epgOpen,
   onSelect,
+  onRefreshEpg,
+  epgLoading,
 }: Props) {
   const name = channels.find((c) => c.slug === slug)?.name ?? slug;
   return (
@@ -130,7 +135,20 @@ export default function SidePanels({
         aria-hidden={!epgOpen}
         inert={!epgOpen}
       >
-        <h3>PROGRAM · {name.toUpperCase()}</h3>
+        <div className="side-head">
+          <h3>PROGRAM · {name.toUpperCase()}</h3>
+          {onRefreshEpg && (
+            <button
+              className={`ico-btn refresh${epgLoading ? " spin" : ""}`}
+              onClick={onRefreshEpg}
+              disabled={epgLoading}
+              aria-label="Odśwież program"
+              title="Odśwież program"
+            >
+              <RefreshIcon />
+            </button>
+          )}
+        </div>
         <ProgramList channels={channels} epg={epg} slug={slug} />
       </aside>
     </>
