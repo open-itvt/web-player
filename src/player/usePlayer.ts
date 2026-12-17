@@ -21,6 +21,8 @@ export interface PlayerSnapshot {
   buffering: boolean
   needsGesture: boolean
   error: string | null
+  /** kod HTTP, jeśli błąd pochodzi z odpowiedzi serwera (np. 403 = brak dostępu / wygasły token) */
+  errorCode: number
   /** pozycja w sekundach od początku okna DVR */
   windowStart: number
   windowEnd: number
@@ -49,6 +51,7 @@ const EMPTY: PlayerSnapshot = {
   buffering: true,
   needsGesture: false,
   error: null,
+  errorCode: 0,
   windowStart: 0,
   windowEnd: 0,
   currentTime: 0,
@@ -93,8 +96,9 @@ export function hlsConfig(lowLatency: boolean) {
 }
 
 /** Konfiguracja hls.js dla nagrań (VOD): większy bufor, bez trybu live. */
-export function hlsVodConfig() {
+export function hlsVodConfig(startAt = 0) {
   return {
+    ...(startAt > 0 ? { startPosition: startAt } : {}),
     enableWorker: true,
     lowLatencyMode: false,
     backBufferLength: 60,
@@ -165,9 +169,11 @@ export function usePlayer(
   src: string,
   prefs: Prefs,
   onPrefs: (patch: Partial<Prefs>) => void,
-  opts: { vod?: boolean } = {},
+  opts: { vod?: boolean; startAt?: number } = {},
 ): UsePlayer {
   const vod = !!opts.vod
+  const startAtRef = useRef(opts.startAt ?? 0)
+  startAtRef.current = opts.startAt ?? 0
   const [state, setState] = useState<PlayerSnapshot>(EMPTY)
   const hlsRef = useRef<Hls | null>(null)
   const prefsRef = useRef(prefs)
@@ -224,7 +230,7 @@ export function usePlayer(
     }
 
     if (Hls.isSupported()) {
-      const hls = new Hls(vod ? hlsVodConfig() : hlsConfig(prefsRef.current.lowLatency))
+      const hls = new Hls(vod ? hlsVodConfig(startAtRef.current) : hlsConfig(prefsRef.current.lowLatency))
       hlsRef.current = hls
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         const opts = toQualityOptions(data.levels)
@@ -267,8 +273,13 @@ export function usePlayer(
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           // 404 / brak manifestu = kanał offline; pozostałe błędy sieci spróbuj wznowić
           const code = data.response?.code
-          if (code === 404 || code === 403) {
-            setState((s) => ({ ...s, error: vod ? 'Nie znaleziono nagrania.' : 'Kanał w tej chwili nic nie nadaje' }))
+          if (code === 404 || code === 403 || code === 401) {
+            const msg = vod
+              ? code === 404
+                ? 'Nie znaleziono nagrania.'
+                : 'Dostęp do nagrania wygasł albo wymaga aplikacji.'
+              : 'Kanał w tej chwili nic nie nadaje'
+            setState((s) => ({ ...s, error: msg, errorCode: code }))
             hls.destroy()
             return
           }

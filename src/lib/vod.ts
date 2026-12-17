@@ -1,4 +1,5 @@
 import { API_BASE, VOD_BASE } from './config'
+import { parsePlayUrl, urlFromToken } from './playToken'
 
 /** Skąd pochodzi nagranie: własny proxy VOD (HLS), Odysee (embed) albo coś innego (link). */
 export type VodKind = 'proxy' | 'odysee' | 'other'
@@ -13,9 +14,15 @@ export interface VodItem {
   duration: number
   releaseTime: number
   url: string
+  /** miniatura (adres względny /api/thumb/…, publiczna także dla zapowiedzi Exclusive) */
+  thumbnail?: string
   kind: VodKind
-  /** slug w proxy VOD (tylko kind === 'proxy') */
+  /** slug w proxy VOD (tylko kind === 'proxy'); brak w „zapowiedzi” Exclusive dla klientów bez tokenu */
   slug?: string
+  /** gotowy adres odtwarzania z tokenem — serwer dopisuje go pozycjom tylko uprawnionym klientom */
+  playUrl?: string
+  /** treść Exclusive: do `publicAt` (UNIX s) dostępna tylko z tokenem od serwera */
+  exclusive?: { publicAt: number }
 }
 
 export const vodHlsUrl = (slug: string): string => `${VOD_BASE}/vod/${encodeURIComponent(slug)}/master.m3u8`
@@ -53,6 +60,16 @@ export function parseVod(json: unknown): VodItem[] {
     const name = typeof o.name === 'string' ? o.name : ''
     if (!id && !name) continue
     const url = typeof o.url === 'string' ? o.url : ''
+    const ex = o.exclusive
+    const publicAt = ex && typeof ex === 'object' ? (ex as { publicAt?: unknown }).publicAt : o.publicAt
+    const exclusive = ex && typeof publicAt === 'number' ? { publicAt } : undefined
+    const cls = classify(url, name || id)
+    // serwer dopisuje `token: {value, expiresAt}` (albo `hlsUrl`) tylko klientom, którym wolno oglądać
+    const tk = o.token
+    const tokenValue = typeof tk === 'string' ? tk : tk && typeof tk === 'object' ? (tk as { value?: unknown }).value : undefined
+    const playUrl =
+      (typeof o.hlsUrl === 'string' ? parsePlayUrl(o.hlsUrl)?.url : undefined) ??
+      (typeof tokenValue === 'string' ? urlFromToken(tokenValue) ?? undefined : undefined)
     out.push({
       id: id || name,
       name: name || id,
@@ -61,11 +78,18 @@ export function parseVod(json: unknown): VodItem[] {
       duration: typeof o.duration === 'number' ? o.duration : 0,
       releaseTime: typeof o.releaseTime === 'number' ? o.releaseTime : 0,
       url,
-      ...classify(url, name || id),
+      thumbnail: typeof o.thumbnail === 'string' ? o.thumbnail : undefined,
+      playUrl,
+      ...(exclusive && !url ? { kind: 'proxy' as const } : cls), // zapowiedź Exclusive: bez adresu, bez sluga
+      exclusive,
     })
   }
   return out
 }
+
+/** Czy treść Exclusive jest jeszcze zamknięta (przed `publicAt`). */
+export const isLocked = (item: Pick<VodItem, 'exclusive'>, now = Date.now()): boolean =>
+  !!item.exclusive && item.exclusive.publicAt * 1000 > now
 
 /**
  * /vod/<key>: najpierw po id z API ("test-vod"), potem po nazwie ("test_vod").

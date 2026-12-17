@@ -18,7 +18,15 @@ interface Props {
   onRefreshEpg?(): void
   epgLoading?: boolean
   /** tryb nagrania: zamiast kanału z listy gra podany plik HLS (bez NA ŻYWO, kanałów i EPG) */
-  vod?: { title: string; subtitle?: string; src: string; poster?: string }
+  vod?: {
+    title: string
+    subtitle?: string
+    src: string
+    poster?: string
+    /** serwer odmówił (401/403): brak tokenu albo wygasł — host (aplikacja) może wysłać nowy adres */
+    onDenied?(code: number): void
+    deniedMessage?: string
+  }
 }
 
 const fmtBehind = (s: number) => `−${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -40,8 +48,22 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
       return next
     })
   }, [])
-  const player = usePlayer(videoRef, src, prefs, onPrefs, { vod: isVod })
+  // po zmianie adresu (nowy token) wracamy do miejsca, w którym skończyliśmy
+  const resumeRef = useRef(0)
+  const player = usePlayer(videoRef, src, prefs, onPrefs, { vod: isVod, startAt: resumeRef.current })
   const s = player.state
+  useEffect(() => {
+    if (isVod && s.currentTime > 1) resumeRef.current = s.currentTime
+  }, [isVod, s.currentTime])
+  const denied = isVod && (s.errorCode === 401 || s.errorCode === 403)
+  const onDenied = vod?.onDenied
+  useEffect(() => {
+    if (!denied) return
+    // zapamiętaj faktyczne miejsce w nagraniu (ostatni odczyt stanu mógł być sprzed przewinięcia)
+    const t = videoRef.current?.currentTime ?? 0
+    if (t > 1) resumeRef.current = t
+    onDenied?.(s.errorCode)
+  }, [denied, s.errorCode, onDenied])
 
   const [menu, setMenu] = useState<MenuView | null>(null)
   const coarse = useMemo(() => window.matchMedia('(pointer: coarse)').matches, [])
@@ -465,11 +487,11 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
         <div className="error" role="alert">
           <div className="card">
             <h2>Błąd odtwarzania</h2>
-            <p>{s.error}</p>
+            <p>{denied ? vod?.deniedMessage ?? s.error : s.error}</p>
             <div className="btns">
-              <button className="btn primary" onClick={player.reload}>Odśwież</button>
-              <a className="btn" href={`mpv://${encodeURIComponent(src)}`}>Otwórz w MPV</a>
-              <a className="btn" href={`vlc://${src}`}>VLC</a>
+              {!denied && <button className="btn primary" onClick={player.reload}>Odśwież</button>}
+              {!isVod && <a className="btn" href={`mpv://${encodeURIComponent(src)}`}>Otwórz w MPV</a>}
+              {!isVod && <a className="btn" href={`vlc://${src}`}>VLC</a>}
             </div>
           </div>
         </div>

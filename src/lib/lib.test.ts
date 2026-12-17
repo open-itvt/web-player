@@ -135,3 +135,74 @@ describe('vod', () => {
     expect(parseVodPath('/')).toBeNull()
   })
 })
+
+describe('play URL (token from the app)', () => {
+  const payload = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const signed = (slug: string, exp: number, s = slug) => `https://assets-vod.itvt.xyz/vod/${slug}/t/${payload({ v: 1, s, exp })}.c2ln/master.m3u8`
+  it('accepts our proxy only (public or signed) and reads the expiry', async () => {
+    const { parsePlayUrl, secondsLeft } = await import('./playToken')
+    expect(parsePlayUrl('https://assets-vod.itvt.xyz/vod/test_vod/master.m3u8')).toMatchObject({ slug: 'test_vod', exp: null })
+    const info = parsePlayUrl(signed('secret', 2_000))!
+    expect(info).toMatchObject({ slug: 'secret', exp: 2_000 })
+    expect(secondsLeft(info, 1_000_000)).toBe(1_000)
+  })
+  it('rejects other hosts, query strings, mismatching slug and garbage', async () => {
+    const { parsePlayUrl } = await import('./playToken')
+    expect(parsePlayUrl('https://evil.example/vod/x/master.m3u8')).toBeNull()
+    expect(parsePlayUrl('https://assets-vod.itvt.xyz/vod/x/master.m3u8?a=1')).toBeNull()
+    expect(parsePlayUrl(signed('a', 2_000, 'b'))).toBeNull() // payload.s != slug w ścieżce
+    expect(parsePlayUrl('javascript:alert(1)')).toBeNull()
+    expect(parsePlayUrl('not a url')).toBeNull()
+  })
+  it('parses Exclusive teasers and locks until publicAt', async () => {
+    const { parseVod, isLocked } = await import('./vod')
+    const [t] = parseVod({ items: [{ id: 'x1', name: '', title: 'Sekret', exclusive: { publicAt: 2_000 }, thumbnail: '/api/thumb/h' }] })
+    expect(t).toMatchObject({ kind: 'proxy', exclusive: { publicAt: 2_000 } })
+    expect(t.slug).toBeUndefined()
+    expect(isLocked(t, 1_000_000)).toBe(true)
+    expect(isLocked(t, 2_000_000)).toBe(false)
+  })
+})
+
+describe('trusted hosts for Exclusive tokens', () => {
+  it('top-level pages and the desktop app origins are trusted, other frames are not', async () => {
+    const { isTrustedHost, isTrustedMessage } = await import('./host')
+    const trusted = ['tauri://localhost', 'http://tauri.localhost', 'https://desktop-app.itvt.xyz']
+    expect(isTrustedHost({ topLevel: true, ancestors: [], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: false, ancestors: ['tauri://localhost'], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: false, ancestors: ['https://desktop-app.itvt.xyz'], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: false, ancestors: ['https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, ancestors: ['tauri://localhost', 'https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, ancestors: [], referrerOrigin: 'https://vod.itvt.xyz' }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, ancestors: [], referrerOrigin: null }, trusted)).toBe(false) // brak informacji = odmowa
+    const win = { parent: { id: 'p' } }
+    expect(isTrustedMessage({ origin: 'https://player-itv.itvt.xyz', source: win }, win, trusted)).toBe(true) // WebView wstrzykuje JS
+    expect(isTrustedMessage({ origin: 'tauri://localhost', source: win.parent }, win, trusted)).toBe(true)
+    expect(isTrustedMessage({ origin: 'https://evil.example', source: win.parent }, win, trusted)).toBe(false)
+    expect(isTrustedMessage({ origin: 'tauri://localhost', source: {} }, win, trusted)).toBe(false)
+  })
+})
+
+describe('token written into the API items', () => {
+  const payload = btoa(JSON.stringify({ v: 1, k: 'k1', s: 'secret_film', exp: 2_000, jti: 'j' })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const token = `${payload}.c2ln`
+  it('builds the play URL from a token (slug from the claim) and rejects garbage', async () => {
+    const { urlFromToken } = await import('./playToken')
+    expect(urlFromToken(token)).toBe(`https://assets-vod.itvt.xyz/vod/secret_film/t/${token}/master.m3u8`)
+    expect(urlFromToken('nope')).toBeNull()
+    expect(urlFromToken('a.b')).toBeNull()
+  })
+  it('an entitled item carries token / hlsUrl; a teaser does not', async () => {
+    const { parseVod } = await import('./vod')
+    const [full, tease] = parseVod({ items: [
+      { id: 'x1', name: 'secret_film', title: 'S', url: 'https://assets-vod.itvt.xyz/player?v=secret_film', exclusive: { publicAt: 9_999_999_999 }, token: { value: token, expiresAt: 2_000 } },
+      { id: 'x2', name: '', title: 'T', exclusive: { publicAt: 9_999_999_999 } },
+    ] })
+    expect(full.playUrl).toContain('/vod/secret_film/t/')
+    expect(tease.playUrl).toBeUndefined()
+    const [viaUrl] = parseVod({ items: [{ id: 'x3', name: 'secret_film', title: 'S', url: 'https://assets-vod.itvt.xyz/player?v=secret_film', hlsUrl: `https://assets-vod.itvt.xyz/vod/secret_film/t/${token}/master.m3u8` }] })
+    expect(viaUrl.playUrl).toContain(token)
+    const [bad] = parseVod({ items: [{ id: 'x4', name: 'a', title: 'A', url: '', hlsUrl: 'https://evil.example/vod/a/master.m3u8' }] })
+    expect(bad.playUrl).toBeUndefined()
+  })
+})
