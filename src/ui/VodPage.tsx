@@ -125,7 +125,9 @@ export default function VodPage({ id }: { id: string }) {
   // powiadom aplikację, zanim token wygaśnie (60 s wcześniej), żeby mogła przysłać nowy
   useEffect(() => {
     if (!info?.exp) return
-    const ms = (info.exp - 60) * 1000 - Date.now()
+    // Tokens live 30 min; ask the host for a new one 2-5 min before expiry (random, so clients don't refresh in lockstep).
+    const lead = 120 + Math.random() * 180
+    const ms = (info.exp - lead) * 1000 - Date.now()
     const t = window.setTimeout(() => toHost({ type: 'token-expiring', id, expiresAt: info.exp }), Math.max(0, ms))
     return () => window.clearTimeout(t)
   }, [info, id])
