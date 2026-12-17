@@ -12,11 +12,13 @@ interface Props {
   onView(v: MenuView): void
   onClose(): void
   onStats(on: boolean): void
+  /** nagranie (VOD): bez opcji dotyczących transmisji na żywo */
+  vod?: boolean
 }
 
 const TITLES: Record<MenuView, string> = { main: 'USTAWIENIA', quality: 'JAKOŚĆ', captions: 'NAPISY', audio: 'DŹWIĘK' }
 
-export default function SettingsMenu({ view, compact, player, prefs, onView, onClose, onStats }: Props) {
+export default function SettingsMenu({ view, compact, player, prefs, onView, onClose, onStats, vod }: Props) {
   const s = player.state
   const activeH = s.qualities[s.activeLevel]?.height
   const qualityValue = prefs.quality === 'auto' ? `Auto${activeH ? ` · ${activeH}p` : ''}` : `${prefs.quality}p`
@@ -51,10 +53,12 @@ export default function SettingsMenu({ view, compact, player, prefs, onView, onC
               <span>Ścieżka dźwiękowa</span>
               <span className="val">{s.audioTracks.length > 1 ? s.audioTracks[s.activeAudio]?.label : 'Jedna'}</span>
             </button>
-            <button className="row" onClick={() => player.setLowLatency(!prefs.lowLatency)} role="switch" aria-checked={prefs.lowLatency}>
-              <span>Niskie opóźnienie</span>
-              <span className="val">{prefs.lowLatency ? 'Włączone' : 'Wyłączone'}</span>
-            </button>
+            {!vod && (
+              <button className="row" onClick={() => player.setLowLatency(!prefs.lowLatency)} role="switch" aria-checked={prefs.lowLatency}>
+                <span>Niskie opóźnienie</span>
+                <span className="val">{prefs.lowLatency ? 'Włączone' : 'Wyłączone'}</span>
+              </button>
+            )}
             <button className="row" onClick={() => player.setDataSaver(!prefs.dataSaver)} role="switch" aria-checked={prefs.dataSaver}>
               <span>Oszczędzanie danych</span>
               <span className="val">{prefs.dataSaver ? 'Włączone' : 'Wyłączone'}</span>

@@ -9,6 +9,14 @@
       "destination": "https://api.itvt.xyz/api/channels"
     },
     {
+      "source": "/api/vod",
+      "destination": "https://api.itvt.xyz/api/vod"
+    },
+    {
+      "source": "/api/thumb/(.*)",
+      "destination": "https://api.itvt.xyz/api/thumb/$1"
+    },
+    {
       "source": "/assets/(.*)",
       "destination": "/assets/$1"
     },
@@ -36,7 +44,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "frame-ancestors 'self' https://vod.itvt.xyz https://app.itvt.xyz https://*.itvt.xyz"
+          "value": "frame-ancestors 'self' https://vod.itvt.xyz https://app.itvt.xyz https://desktop-app.itvt.xyz https://*.itvt.xyz tauri://localhost http://tauri.localhost"
         }
       ]
     }

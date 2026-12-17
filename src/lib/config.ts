@@ -13,3 +13,6 @@ export const DEFAULT_CHANNEL = 'itvt'
 export const ALLOW_SRC = Boolean(env.DEV) || env.VITE_ALLOW_SRC === '1'
 
 export const streamUrl = (slug: string): string => `${STREAM_BASE}/${encodeURIComponent(slug)}/index.m3u8`
+
+/** Publiczny proxy z nagraniami VOD (CORS: *): /vod/<slug>/master.m3u8, /vod/<slug>/thumb.jpg. */
+export const VOD_BASE = (env.VITE_VOD_BASE as string | undefined) ?? 'https://assets-vod.itvt.xyz'

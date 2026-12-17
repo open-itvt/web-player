@@ -17,15 +17,18 @@ interface Props {
   onSelect(slug: string): void
   onRefreshEpg?(): void
   epgLoading?: boolean
+  /** tryb nagrania: zamiast kanału z listy gra podany plik HLS (bez NA ŻYWO, kanałów i EPG) */
+  vod?: { title: string; subtitle?: string; src: string; poster?: string }
 }
 
 const fmtBehind = (s: number) => `−${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
-export default function Player({ channel, channels, epg, onSelect, onRefreshEpg, epgLoading }: Props) {
+export default function Player({ channel, channels, epg, onSelect, onRefreshEpg, epgLoading, vod }: Props) {
+  const isVod = !!vod
   const slug = channel.slug
   const params = useMemo(() => new URLSearchParams(window.location.search), [])
   const controlsOff = params.get('controls') === 'false'
-  const src = (ALLOW_SRC && params.get('src')) || channel.streamUrl || streamUrl(slug)
+  const src = (ALLOW_SRC && params.get('src')) || vod?.src || channel.streamUrl || streamUrl(slug)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -37,7 +40,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
       return next
     })
   }, [])
-  const player = usePlayer(videoRef, src, prefs, onPrefs)
+  const player = usePlayer(videoRef, src, prefs, onPrefs, { vod: isVod })
   const s = player.state
 
   const [menu, setMenu] = useState<MenuView | null>(null)
@@ -210,7 +213,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
       else if (k === 'f') void f()
       else if (k === 'p') void pp()
       else if (k === 'c') p.setCaption(p.state.activeCaption >= 0 ? -1 : p.state.captionTracks.length ? 0 : -1)
-      else if (k === 'l') p.goLive()
+      else if (k === 'l') p.goLive() // w VOD usePlayer ignoruje
       else if (k === 'arrowleft') sb(-10)
       else if (k === 'arrowright') sb(10)
       else if (k === 'arrowup') p.setVolume(Math.min(1, (pr.muted ? 0 : pr.volume) + 0.05))
@@ -298,12 +301,19 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
   }, [slug, s.playing, s.isLive, s.activeLevel, s.qualities])
 
   useEffect(() => {
-    document.title = `${channel.name} – iTV Player`
+    document.title = `${vod?.title ?? channel.name} – iTV Player`
   }, [channel, slug])
 
   const activeH = s.qualities[s.activeLevel]?.height
   const qualityTag = prefs.quality === 'auto' ? `AUTO${activeH ? ` · ${activeH}p` : ''}` : `${prefs.quality}p`
-  const timeLabel = s.isLive ? `Opóźnienie ${s.latency.toFixed(1)} s` : `${fmtBehind(s.behind)} za live`
+  const clock = (t: number) => {
+    const x = Math.max(0, Math.floor(t))
+    const h = Math.floor(x / 3600)
+    const m = Math.floor((x % 3600) / 60)
+    const sec = x % 60
+    return `${h > 0 ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(sec).padStart(2, '0')}`
+  }
+  const timeLabel = isVod ? `${clock(s.currentTime)} / ${clock(s.windowEnd)}` : s.isLive ? `Opóźnienie ${s.latency.toFixed(1)} s` : `${fmtBehind(s.behind)} za live`
   const canSeek = s.windowEnd - s.windowStart > 1
   const seekPct = canSeek ? Math.min(100, Math.max(0, ((s.currentTime - s.windowStart) / (s.windowEnd - s.windowStart)) * 100)) : 100
   const caption = s.mode === 'native' ? '' : ''
@@ -316,7 +326,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
       onPointerMove={(e) => e.pointerType === 'mouse' && poke()}
       onMouseLeave={() => !keepVisible && setShow(false)}
     >
-      <video ref={videoRef} playsInline autoPlay muted={prefs.muted} />
+      <video ref={videoRef} playsInline autoPlay muted={prefs.muted} poster={vod?.poster} />
       {caption}
       <div className="center-msg" onPointerUp={onSurface} style={{ pointerEvents: controlsOff ? 'none' : 'auto', inset: 0 }}>
         {s.buffering && !s.error && <div className="spinner" role="status" aria-label="Ładowanie" />}
@@ -344,19 +354,19 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
       {!controlsOff && (
         <div className="chrome">
           <div className="top">
-            {fs && (
+            {fs && !isVod && (
               <button className={`chip-btn${chOpen ? ' active' : ''}`} onClick={() => setChOpen((v) => !v)} aria-pressed={chOpen}>
                 <ListIcon /> Kanały
               </button>
             )}
-            <span className={`badge-live${s.isLive ? '' : ' off'}`}><span className="dot" />NA ŻYWO</span>
-            <span className="title">{channel.name}</span>
-            <span className="sub">{current?.title ?? channel.description ?? ''}</span>
+            {!isVod && <span className={`badge-live${s.isLive ? '' : ' off'}`}><span className="dot" />NA ŻYWO</span>}
+            <span className="title">{vod?.title ?? channel.name}</span>
+            <span className="sub">{isVod ? vod?.subtitle ?? '' : current?.title ?? channel.description ?? ''}</span>
             <div className="spacer" />
             <span className="tag">{qualityTag}</span>
             {compact && canPip && <button className="ico-btn" onClick={() => void pip()} aria-label="Obraz w obrazie"><PipIcon /></button>}
             {compact && canCast && <button className="ico-btn" onClick={() => void cast()} aria-label="Przesyłaj na ekran"><CastIcon /></button>}
-            {fs && (
+            {fs && !isVod && (
               <button className={`chip-btn${epgOpen ? ' active' : ''}`} onClick={() => setEpgOpen((v) => !v)} aria-pressed={epgOpen}>
                 <CalendarIcon /> Program
               </button>
@@ -376,7 +386,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
                 onChange={(e) => player.seekTo(Number(e.target.value))}
                 aria-label="Pozycja w oknie wstecz"
               />
-              {!s.isLive && (
+              {!isVod && !s.isLive && (
                 <button className="live-btn behind" onClick={player.goLive}>
                   OGLĄDAJ NA ŻYWO
                 </button>
@@ -427,7 +437,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
         </div>
       )}
 
-      {fs && !controlsOff && <SidePanels
+      {fs && !controlsOff && !isVod && <SidePanels
           channels={channels}
           epg={epg}
           slug={slug}
@@ -447,6 +457,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
           onView={setMenu}
           onClose={() => setMenu(null)}
           onStats={(on) => onPrefs({ stats: on })}
+          vod={isVod}
         />
       )}
 

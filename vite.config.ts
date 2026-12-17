@@ -8,6 +8,8 @@ export default defineConfig({
     proxy: {
       '/api/epg': { target: 'https://epg.itvt.xyz', changeOrigin: true },
       '/api/channels': { target: 'https://api.itvt.xyz', changeOrigin: true },
+      '/api/vod': { target: 'https://api.itvt.xyz', changeOrigin: true },
+      '/api/thumb': { target: 'https://api.itvt.xyz', changeOrigin: true },
     },
   },
   build: { target: 'es2020', chunkSizeWarningLimit: 600 },

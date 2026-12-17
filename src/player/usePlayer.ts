@@ -92,6 +92,23 @@ export function hlsConfig(lowLatency: boolean) {
   }
 }
 
+/** Konfiguracja hls.js dla nagrań (VOD): większy bufor, bez trybu live. */
+export function hlsVodConfig() {
+  return {
+    enableWorker: true,
+    lowLatencyMode: false,
+    backBufferLength: 60,
+    maxBufferLength: 30,
+    maxMaxBufferLength: 60,
+    abrEwmaDefaultEstimate: 2_500_000,
+    abrBandWidthFactor: 0.9,
+    abrBandWidthUpFactor: 0.65,
+    manifestLoadingMaxRetry: 3,
+    levelLoadingMaxRetry: 4,
+    fragLoadingMaxRetry: 6,
+  }
+}
+
 /** Z listy leveli wybiera te, które pokażemy w menu (najwyżej po jednym na wysokość). */
 export function toQualityOptions(levels: Level[]): QualityOption[] {
   const byHeight = new Map<number, QualityOption>()
@@ -148,7 +165,9 @@ export function usePlayer(
   src: string,
   prefs: Prefs,
   onPrefs: (patch: Partial<Prefs>) => void,
+  opts: { vod?: boolean } = {},
 ): UsePlayer {
+  const vod = !!opts.vod
   const [state, setState] = useState<PlayerSnapshot>(EMPTY)
   const hlsRef = useRef<Hls | null>(null)
   const prefsRef = useRef(prefs)
@@ -205,7 +224,7 @@ export function usePlayer(
     }
 
     if (Hls.isSupported()) {
-      const hls = new Hls(hlsConfig(prefsRef.current.lowLatency))
+      const hls = new Hls(vod ? hlsVodConfig() : hlsConfig(prefsRef.current.lowLatency))
       hlsRef.current = hls
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         const opts = toQualityOptions(data.levels)
@@ -249,7 +268,7 @@ export function usePlayer(
           // 404 / brak manifestu = kanał offline; pozostałe błędy sieci spróbuj wznowić
           const code = data.response?.code
           if (code === 404 || code === 403) {
-            setState((s) => ({ ...s, error: 'Kanał w tej chwili nic nie nadaje' }))
+            setState((s) => ({ ...s, error: vod ? 'Nie znaleziono nagrania.' : 'Kanał w tej chwili nic nie nadaje' }))
             hls.destroy()
             return
           }
@@ -301,8 +320,12 @@ export function usePlayer(
       }
       if (video.buffered.length) ws = Math.min(ws || Infinity, video.buffered.start(0))
       if (!Number.isFinite(ws)) ws = 0
+      if (vod) {
+        ws = 0
+        we = Number.isFinite(video.duration) ? video.duration : we
+      }
       const edge = hls?.liveSyncPosition && hls.liveSyncPosition > 0 ? Math.max(hls.liveSyncPosition, we - 1) : we
-      const behind = Math.max(0, we - video.currentTime)
+      const behind = vod ? 0 : Math.max(0, we - video.currentTime)
       const q = (video as HTMLVideoElement & { getVideoPlaybackQuality?: () => VideoPlaybackQuality }).getVideoPlaybackQuality?.()
       let ahead = 0
       for (let i = 0; i < video.buffered.length; i++) {
@@ -314,7 +337,7 @@ export function usePlayer(
         if (Date.now() - stallSince.current > 10000) {
           stallSince.current = Date.now()
           hls?.startLoad()
-          if (hls && behind > 4) video.currentTime = Math.max(ws, edge - 2)
+          if (hls && !vod && behind > 4) video.currentTime = Math.max(ws, edge - 2)
         }
       } else {
         stallSince.current = null
@@ -329,7 +352,7 @@ export function usePlayer(
               currentTime: video.currentTime,
               behind,
               latency: hls?.latency ?? behind,
-              isLive: behind <= LIVE_THRESHOLD_S,
+              isLive: !vod && behind <= LIVE_THRESHOLD_S,
               bandwidth: hls?.bandwidthEstimate ?? 0,
               bufferAhead: ahead,
               dropped: q?.droppedVideoFrames ?? 0,
@@ -353,20 +376,20 @@ export function usePlayer(
       video.removeAttribute('src')
       video.load()
     }
-  }, [src, nonce, videoRef, applyCap])
+  }, [src, nonce, videoRef, applyCap, vod])
 
   const v = () => videoRef.current
 
   const goLive = useCallback(() => {
     const video = v()
-    if (!video) return
+    if (!video || vod) return
     const hls = hlsRef.current
     const seek = video.seekable
     const end = seek.length ? seek.end(seek.length - 1) : video.currentTime
     video.currentTime = hls?.liveSyncPosition && hls.liveSyncPosition > 0 ? hls.liveSyncPosition : Math.max(0, end - 2)
     void video.play().catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [vod])
 
   const api: UsePlayer = {
     state,

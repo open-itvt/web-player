@@ -4,6 +4,7 @@ import { fetchEpg, type EpgMap } from './lib/epg'
 import { loadPrefs, savePrefs } from './lib/prefs'
 import MobilePage, { useMobilePage } from './ui/MobilePage'
 import Player from './ui/Player'
+import VodPage from './ui/VodPage'
 
 /**
  * Adresy:
@@ -11,12 +12,19 @@ import Player from './ui/Player'
  *                     opcjonalnie `?channel=<id|slug|nazwa>` (np. udostępniony link)
  *  - `/watch`       — alias `/`
  *  - `/channels/x`  — stary adres (wsteczna zgodność) -> `/?channel=x`
+ *  - `/vod/<id>`    — nagranie VOD (id z /api/vod albo slug w proxy VOD), bez przekierowań na `/`
  */
 export function parseLocation(pathname: string, search: string): { key: string | null } {
   const legacy = pathname.match(/^\/channels\/([^/]+)\/?$/)
   if (legacy) return { key: decodeURIComponent(legacy[1]) }
   const key = new URLSearchParams(search).get('channel')
   return { key: key || null }
+}
+
+/** /vod/<id> -> id (nagranie), inaczej null. */
+export function parseVodPath(pathname: string): string | null {
+  const m = pathname.match(/^\/vod\/([^/]+)\/?$/)
+  return m ? decodeURIComponent(m[1]) : null
 }
 
 export function buildUrl(slug: string | null, search: string): string {
@@ -27,7 +35,7 @@ export function buildUrl(slug: string | null, search: string): string {
   return '/' + (qs ? `?${qs}` : '')
 }
 
-export default function App() {
+function LiveApp() {
   const [loc, setLoc] = useState(() => parseLocation(window.location.pathname, window.location.search))
   const [channels, setChannels] = useState<Channel[]>(() => loadCachedChannels() ?? FALLBACK_CHANNELS)
   const [epg, setEpg] = useState<EpgMap>({})
@@ -92,4 +100,14 @@ export default function App() {
   }, [])
 
   return <View channel={channel} channels={channels} epg={epg} onSelect={select} onRefreshEpg={refreshEpg} epgLoading={epgLoading} />
+}
+
+export default function App() {
+  const [vodId, setVodId] = useState(() => parseVodPath(window.location.pathname))
+  useEffect(() => {
+    const on = () => setVodId(parseVodPath(window.location.pathname))
+    window.addEventListener('popstate', on)
+    return () => window.removeEventListener('popstate', on)
+  }, [])
+  return vodId ? <VodPage key={vodId} id={vodId} /> : <LiveApp />
 }

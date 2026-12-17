@@ -34,6 +34,7 @@ Player dopasowuje się do API automatycznie — nie ma w nim na sztywno listy ka
 - **`/watch`** i **`/channels/<slug>`** — wsteczna zgodność: przekierowują na `/` (stary slug zamienia się na `/?channel=<slug>`, więc stare linki nadal otwierają właściwy kanał). Nieznany kanał → domyślny.
 - **Kanały**: `GET /api/channels` (same-origin; `vercel.json` przekierowuje na `https://api.itvt.xyz/api/channels`, bo API nie wysyła nagłówków CORS) (lista albo `{channels:[…]}`), odświeżane co 60 s, cache w `localStorage` (start bez czekania na sieć). Z wpisu bierze `id/slug/nazwę`, opis, `logo`, a jeśli API poda adres HLS (`streamUrl`/`hlsUrl`/`stream`/`playlist`/`url`) — używa go; w przeciwnym razie `https://video-itv.itvt.xyz/live/<slug>/index.m3u8` (`VITE_STREAM_BASE`).
 - **EPG**: `GET /api/epg` (same-origin; rewrite na `https://epg.itvt.xyz/api/epg`), co 5 min; dopasowanie do kanału po id, slugu lub nazwie.
+- **`/vod/<id>`** — nagranie. `<id>` to `id` z `/api/vod` (np. `test-vod`), `name` (`test_vod`) albo od razu slug w proxy VOD. Pozycje z własnego proxy (`url` = `https://assets-vod.itvt.xyz/player?v=<slug>`) grają w tym playerze z `https://assets-vod.itvt.xyz/vod/<slug>/master.m3u8` (jakość Auto / 720 / 480 / 240, napisy i audio, jeśli są w playliście, miniatura `thumb.jpg` jako plakat). Pozostałe pozycje (Odysee) otwierają się jako embed `https://odysee.com/$/embed/<name>/<claimId>`. Lista: `GET /api/vod` (same-origin → `https://api.itvt.xyz/api/vod`; `/api/thumb/*` też). Adres proxy: `VITE_VOD_BASE`.
 - Gdy API nie odpowiada: ostatnia zapamiętana lista, a w ostateczności wbudowane `itvt` i `o-stream`.
 - Parametry: `?controls=false` (bez UI), `?muted=1`. `?src=<m3u8>` tylko w dev lub przy buildzie z `VITE_ALLOW_SRC=1`. `VITE_API_BASE` zmienia adres API.
 
@@ -48,4 +49,4 @@ Menu jakości, napisów i audio działa tak, jak master playlista na to pozwala.
 
 ## Wdrożenie
 
-Vercel (`vercel.json`: SPA rewrite + `frame-ancestors` dla `*.itvt.xyz`).
+Vercel (`vercel.json`: przekierowania API, SPA rewrite i `frame-ancestors` — `'self'`, `*.itvt.xyz` (w tym vod / app / desktop-app) oraz `tauri://localhost` i `http://tauri.localhost` dla aplikacji).

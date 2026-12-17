@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseChannels, resolveChannel, slugify } from './channels'
-import { buildUrl, parseLocation } from '../App'
+import { buildUrl, parseLocation, parseVodPath } from '../App'
+import { parseVod, resolveVod, vodHlsUrl } from './vod'
 import { nowAndNext, parseEpg } from './epg'
 import { pickStartLevel, toQualityOptions } from '../player/usePlayer'
 import type { Level } from 'hls.js'
@@ -107,5 +108,30 @@ describe('formatDay', () => {
     expect(formatDay(new Date(2026, 5, 20, 8, 0).getTime(), now)).toBe('20.06')
     expect(formatDay(new Date(2026, 11, 11, 23, 0).getTime(), now)).toBe('11.12')
     expect(formatDay(new Date(2027, 0, 1, 0, 0).getTime(), now)).toBe('01.01.27')
+  })
+})
+
+describe('vod', () => {
+  const api = {
+    items: [
+      { id: 'test-vod', name: 'test_vod', title: 'Test VOD', description: 'Testowy materiał', duration: 5, releaseTime: 1797434100, url: 'https://assets-vod.itvt.xyz/player?v=test_vod', thumbnail: '/api/thumb/abc' },
+      { id: '754e7190', name: 'nowyrok26_z_klubuntu', title: 'TAJEMNICZY Sylwester', duration: 13280, releaseTime: 1767235212, url: 'https://odysee.com/@itvt:9/nowyrok26_z_klubuntu:7' },
+    ],
+  }
+  const items = parseVod(api)
+  it('tells the own proxy from Odysee and takes the proxy slug from ?v=', () => {
+    expect(items[0]).toMatchObject({ kind: 'proxy', slug: 'test_vod' })
+    expect(items[1].kind).toBe('odysee')
+  })
+  it('resolves /vod/<key> by id, then by name, else as a raw proxy slug', () => {
+    expect(resolveVod(items, 'test-vod').slug).toBe('test_vod')
+    expect(resolveVod(items, 'TEST_VOD').title).toBe('Test VOD')
+    expect(resolveVod(null, 'jakis_film')).toMatchObject({ kind: 'proxy', slug: 'jakis_film' })
+  })
+  it('builds the master playlist URL and parses the route', () => {
+    expect(vodHlsUrl('test_vod')).toBe('https://assets-vod.itvt.xyz/vod/test_vod/master.m3u8')
+    expect(parseVodPath('/vod/test-vod')).toBe('test-vod')
+    expect(parseVodPath('/vod/')).toBeNull()
+    expect(parseVodPath('/')).toBeNull()
   })
 })
