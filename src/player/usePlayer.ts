@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import Hls, { type Level } from 'hls.js'
 import type { Prefs, QualityPref } from '../lib/prefs'
+import { VOD_BASE } from '../lib/config'
+import { requestKeyProof } from '../lib/keyProof'
+import { withKeyProof } from './keyLoader'
 
 export interface QualityOption {
   index: number
@@ -68,6 +71,22 @@ const EMPTY: PlayerSnapshot = {
   bufferAhead: 0,
   dropped: 0,
   mode: 'hls.js',
+}
+
+/** VOD + klucze AES-128 z dowodem urządzenia (host podpisuje żądanie klucza). */
+function vodHlsConfig(startAt: number) {
+  return {
+    ...hlsVodConfig(startAt),
+    loader: withKeyProof(requestKeyProof, new URL(VOD_BASE).origin),
+    keyLoadPolicy: {
+      default: {
+        maxTimeToFirstByteMs: 8000,
+        maxLoadTimeMs: 15000,
+        timeoutRetry: { maxNumRetry: 1, retryDelayMs: 500, maxRetryDelayMs: 2000 },
+        errorRetry: { maxNumRetry: 1, retryDelayMs: 500, maxRetryDelayMs: 2000 },
+      },
+    },
+  }
 }
 
 /** Powyżej tylu sekund za żywą krawędzią pokazujemy przycisk „Oglądaj na żywo”. */
@@ -230,7 +249,7 @@ export function usePlayer(
     }
 
     if (Hls.isSupported()) {
-      const hls = new Hls(vod ? hlsVodConfig(startAtRef.current) : hlsConfig(prefsRef.current.lowLatency))
+      const hls = new Hls(vod ? vodHlsConfig(startAtRef.current) : hlsConfig(prefsRef.current.lowLatency))
       hlsRef.current = hls
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         const opts = toQualityOptions(data.levels)

@@ -206,3 +206,43 @@ describe('token written into the API items', () => {
     expect(bad.playUrl).toBeUndefined()
   })
 })
+
+import { pickProofHeaders } from './keyProof'
+import { withKeyProof } from '../player/keyLoader'
+
+describe('key proof', () => {
+  it('przepuszcza tylko znane nagłówki dowodu', () => {
+    expect(pickProofHeaders({ 'X-App-Proof': 'a', 'x-app-nonce': 'n', Authorization: 'evil' })).toEqual({ 'X-App-Proof': 'a', 'x-app-nonce': 'n' })
+    expect(pickProofHeaders({ Authorization: 'x' })).toBeNull()
+    expect(pickProofHeaders(null)).toBeNull()
+  })
+
+  class Fake {
+    calls: { type?: string; headers?: Record<string, string> }[] = []
+    load(ctx: { type?: string; headers?: Record<string, string> }) { this.calls.push({ type: ctx.type, headers: ctx.headers }) }
+    abort() {}
+    destroy() {}
+  }
+  const O = 'https://assets-vod.itvt.xyz'
+  const tick = () => new Promise((r) => setTimeout(r, 0))
+
+  it('dopisuje dowód tylko do klucza z zaufanego origin', async () => {
+    const L = withKeyProof(async () => ({ 'X-App-Proof': 'p' }), O, Fake as never)
+    const a = new L({}); a.load({ type: 'key', url: O + '/vod/x/key' }, {}, {}); await tick()
+    expect(a.calls[0].headers).toEqual({ 'X-App-Proof': 'p' })
+    const b = new L({}); b.load({ type: 'fragment', url: O + '/s.ts' }, {}, {}); await tick()
+    expect(b.calls[0].headers).toBeUndefined()
+    const c = new L({}); c.load({ type: 'key', url: 'https://evil.example/key' }, {}, {}); await tick()
+    expect(c.calls[0].headers).toBeUndefined()
+  })
+
+  it('bez odpowiedzi hosta ładuje bez nagłówków, a po abort nie ładuje wcale', async () => {
+    const n = withKeyProof(async () => null, O, Fake as never)
+    const a = new n({}); a.load({ type: 'key', url: O + '/k' }, {}, {}); await tick()
+    expect(a.calls).toHaveLength(1)
+    let release: (v: null) => void = () => {}
+    const slow = withKeyProof(() => new Promise((r) => { release = r as never }), O, Fake as never)
+    const b = new slow({}); b.load({ type: 'key', url: O + '/k' }, {}, {}); b.abort(); release(null); await tick()
+    expect(b.calls).toHaveLength(0)
+  })
+})

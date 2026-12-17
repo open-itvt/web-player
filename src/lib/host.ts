@@ -47,3 +47,20 @@ export function isTrustedMessage(
   if (e.source === win) return true // JS wstrzyknięty przez WebView aplikacji w tę samą stronę
   return e.source === win.parent && trusted.includes(e.origin)
 }
+
+/**
+ * Zdarzenia dla aplikacji:
+ *  - player osadzony w ramce (aplikacja desktopowa): window.parent.postMessage
+ *  - natywna aplikacja z WebView (strona najwyższego poziomu, brak rodzica): kanał JavaScript `ItvApp`
+ *    (Flutter: JavaScriptChannel('ItvApp'), Android: addJavascriptInterface) — dostaje JSON jako tekst
+ */
+export function toHost(msg: Record<string, unknown>): void {
+  const payload = { source: 'itv-player', ...msg }
+  if (window.parent !== window) window.parent.postMessage(payload, '*')
+  const channel = (window as unknown as { ItvApp?: { postMessage?: (m: string) => void } }).ItvApp
+  try {
+    channel?.postMessage?.(JSON.stringify(payload))
+  } catch {
+    /* kanał niedostępny */
+  }
+}

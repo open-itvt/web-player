@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Channel } from '../lib/channels'
 import { formatDay, formatTime } from '../lib/format'
-import { isTrustedHost, isTrustedMessage } from '../lib/host'
+import { isTrustedHost, isTrustedMessage, toHost } from '../lib/host'
 import { parsePlayUrl, urlFromToken } from '../lib/playToken'
 import { fetchVodList, isLocked, odyseeEmbedUrl, resolveVod, vodHlsUrl, vodThumbUrl, type VodItem } from '../lib/vod'
 import { useMobilePage } from './MobilePage'
@@ -34,23 +34,6 @@ function takePlayParam(): string | null {
   history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : ''))
   if (!isTrustedHost()) return null
   return isToken ? urlFromToken(raw) : raw // z niezaufanego rodzica (ramka) adresu z tokenem nie przyjmujemy
-}
-
-/**
- * Zdarzenia dla aplikacji:
- *  - player osadzony w ramce (aplikacja desktopowa): window.parent.postMessage
- *  - natywna aplikacja z WebView (strona najwyższego poziomu, brak rodzica): kanał JavaScript `ItvApp`
- *    (Flutter: JavaScriptChannel('ItvApp'), Android: addJavascriptInterface) — dostaje JSON jako tekst
- */
-function toHost(msg: Record<string, unknown>): void {
-  const payload = { source: 'itv-player', ...msg }
-  if (window.parent !== window) window.parent.postMessage(payload, '*')
-  const channel = (window as unknown as { ItvApp?: { postMessage?: (m: string) => void } }).ItvApp
-  try {
-    channel?.postMessage?.(JSON.stringify(payload))
-  } catch {
-    /* kanał niedostępny */
-  }
 }
 
 /** Ekran dla treści Exclusive bez tokenu od serwera: żadnego adresu strumienia, tylko zapowiedź. */
