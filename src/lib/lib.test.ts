@@ -246,3 +246,21 @@ describe('key proof', () => {
     expect(b.calls).toHaveLength(0)
   })
 })
+
+import { applyServerTime, isLocked, serverSkewMs } from './vod'
+
+describe('API v=3', () => {
+  it('zapowiedź Exclusive (bez name/url) jest zablokowana, a serverTime koryguje zegar', () => {
+    const [it] = parseVod({ serverTime: 1000, items: [{ id: 'film-1', title: 'F', duration: 3600, releaseTime: 1, exclusive: { publicAt: 2000 } }] })
+    expect(it.exclusive).toEqual({ publicAt: 2000 })
+    expect(it.url).toBe('')
+    expect(it.playUrl).toBeUndefined()
+    applyServerTime(1000, 5_000_000) // serwer 1000 s, przeglądarka 5000 s
+    expect(serverSkewMs).toBe(-4_000_000)
+    expect(isLocked(it, 1_999_000)).toBe(true)
+    expect(isLocked(it, 2_001_000)).toBe(false)
+    applyServerTime(undefined) // brak pola nie psuje
+    expect(serverSkewMs).toBe(-4_000_000)
+    applyServerTime(1000, 1_000_000)
+  })
+})

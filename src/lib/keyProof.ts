@@ -1,7 +1,7 @@
 /**
  * Dowód posiadania urządzenia dla klucza AES-128 (Exclusive).
  * Player nie ma klucza urządzenia — prosi hosta (aplikację) o podpisane nagłówki i dopisuje je do żądania klucza:
- *   player → host: {source:'itv-player', type:'key-proof', reqId, url}
+ *   player → host: {source:'itv-player', type:'key-proof', reqId, url, slug}   (podpis: "itvt-key-v1."+slug+timestamp+nonce)
  *   host → player: {type:'keyProof', reqId, headers:{'X-App-Proof':…,'X-App-Timestamp':…,'X-App-Nonce':…}}
  * Odpowiedzi przyjmujemy tylko od zaufanego nadawcy (isTrustedMessage).
  */
@@ -23,6 +23,14 @@ export function pickProofHeaders(h: unknown): ProofHeaders | null {
   return Object.keys(out).length ? out : null
 }
 
+const safePath = (url: string): string => {
+  try {
+    return new URL(url).pathname
+  } catch {
+    return ''
+  }
+}
+
 let seq = 0
 
 /** Prosi hosta o dowód; null, gdy host nie odpowie w czasie (żądanie klucza pójdzie bez dowodu i serwer je odrzuci). */
@@ -41,5 +49,7 @@ export const requestKeyProof: ProofRequester = (url) =>
     }
     const timer = window.setTimeout(() => done(null), KEY_PROOF_TIMEOUT_MS)
     window.addEventListener('message', on)
-    toHost({ type: 'key-proof', reqId, url })
+    // slug = temat podpisu (itvt-key-v1.<slug>…), host nie musi parsować adresu
+    const slug = /^\/vod\/([^/]+)\/key$/.exec(safePath(url))?.[1]
+    toHost({ type: 'key-proof', reqId, url, ...(slug ? { slug } : {}) })
   })

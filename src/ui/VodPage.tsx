@@ -3,7 +3,7 @@ import type { Channel } from '../lib/channels'
 import { formatDay, formatTime } from '../lib/format'
 import { isTrustedHost, isTrustedMessage, toHost } from '../lib/host'
 import { parsePlayUrl, urlFromToken } from '../lib/playToken'
-import { fetchVodList, isLocked, odyseeEmbedUrl, resolveVod, vodHlsUrl, vodThumbUrl, type VodItem } from '../lib/vod'
+import { fetchVodList, isLocked, odyseeEmbedUrl, resolveVod, serverSkewMs, vodHlsUrl, vodThumbUrl, type VodItem } from '../lib/vod'
 import { useMobilePage } from './MobilePage'
 import Player from './Player'
 
@@ -97,11 +97,11 @@ export default function VodPage({ id }: { id: string }) {
   // po `publicAt` odblokowujemy bez odświeżania strony i pobieramy pełne dane (z adresem)
   useEffect(() => {
     const at = item?.exclusive ? item.exclusive.publicAt * 1000 : 0
-    if (!at || at <= Date.now()) return
+    if (!at || at <= Date.now() + serverSkewMs) return
     const t = window.setTimeout(() => {
       setNow(Date.now())
       void fetchVodList().then(setItems)
-    }, Math.min(at - Date.now() + 500, 2 ** 31 - 1))
+    }, Math.min(at - Date.now() - serverSkewMs + 500, 2 ** 31 - 1))
     return () => window.clearTimeout(t)
   }, [item])
 
@@ -148,7 +148,7 @@ export default function VodPage({ id }: { id: string }) {
   }
 
   // Exclusive bez ważnego tokenu: nic nie ładujemy
-  if (isLocked(item, now) && !info) return <Locked item={item} id={id} />
+  if (isLocked(item, now + serverSkewMs) && !info) return <Locked item={item} id={id} />
 
   const slug = info?.slug ?? item.slug ?? item.id
   const src = info ? info.url : vodHlsUrl(slug)

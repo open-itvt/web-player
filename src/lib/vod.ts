@@ -88,8 +88,14 @@ export function parseVod(json: unknown): VodItem[] {
 }
 
 /** Czy treść Exclusive jest jeszcze zamknięta (przed `publicAt`). */
-export const isLocked = (item: Pick<VodItem, 'exclusive'>, now = Date.now()): boolean =>
+export const isLocked = (item: Pick<VodItem, 'exclusive'>, now = Date.now() + serverSkewMs): boolean =>
   !!item.exclusive && item.exclusive.publicAt * 1000 > now
+
+/** Różnica serwer − przeglądarka (ms), z pola `serverTime` listy v=3; zegar użytkownika nie decyduje o odblokowaniu. */
+export let serverSkewMs = 0
+export const applyServerTime = (serverTime: unknown, now = Date.now()): void => {
+  if (typeof serverTime === 'number' && Number.isFinite(serverTime)) serverSkewMs = serverTime * 1000 - now
+}
 
 /**
  * /vod/<key>: najpierw po id z API ("test-vod"), potem po nazwie ("test_vod").
@@ -106,10 +112,13 @@ export async function fetchVodList(signal?: AbortSignal): Promise<VodItem[] | nu
     const ctl = new AbortController()
     const t = setTimeout(() => ctl.abort(), 8000)
     signal?.addEventListener('abort', () => ctl.abort(), { once: true })
-    const res = await fetch(`${API_BASE}/api/vod`, { signal: ctl.signal, headers: { Accept: 'application/json' } })
+    // v=3: pozycje Exclusive jako zapowiedzi (bez adresu) + serverTime; bez nagłówka Authorization — player nie ma tokenu instalacji
+    const res = await fetch(`${API_BASE}/api/vod?v=3`, { signal: ctl.signal, headers: { Accept: 'application/json' } })
     clearTimeout(t)
     if (!res.ok) return null
-    return parseVod(await res.json())
+    const json = await res.json()
+    applyServerTime((json as { serverTime?: unknown } | null)?.serverTime)
+    return parseVod(json)
   } catch {
     return null
   }
