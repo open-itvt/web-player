@@ -93,11 +93,6 @@ export default function SettingsMenu({ view, compact, player, prefs, onView, onC
                 }}
               />
             ))}
-            {s.qualities.length < 2 && (
-              <p style={{ margin: '8px 12px', fontSize: 12, color: 'var(--muted)' }}>
-                Serwer wystawia {s.qualities.length || 'jeden'} wariant jakości — pozostałe pojawią się, gdy master playlista będzie miała 720p / 480p / 240p.
-              </p>
-            )}
           </>
         )}
 

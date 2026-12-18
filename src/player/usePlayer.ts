@@ -303,6 +303,8 @@ export function usePlayer(
       let retries = 0
       let retryTimer: number | undefined
       const MAX_QUIET_RETRIES = 15 // po tylu próbach pokazujemy komunikat, ale dalej próbujemy
+      // Kanał bez mastera (404 na master.m3u8): raz przechodzimy na index.m3u8 (pojedyncza jakość)
+      let curSrc = src
       let pending = false // jedna próba naraz: kilka błędów z jednego żądania nie podbija licznika
       const scheduleRetry = () => {
         if (pending) return
@@ -317,7 +319,7 @@ export function usePlayer(
         retryTimer = window.setTimeout(() => {
           pending = false
           if (disposed) return
-          if (hls.levels.length === 0) hls.loadSource(src) // manifest się nie pobrał: od nowa
+          if (hls.levels.length === 0) hls.loadSource(curSrc) // manifest się nie pobrał: od nowa
           else hls.startLoad(vod ? video.currentTime : -1)
         }, Math.min(1000 * retries, 5000))
       }
@@ -334,6 +336,11 @@ export function usePlayer(
           if (vod && (code === 401 || code === 403)) {
             setState((s) => ({ ...s, error: 'Dostęp do nagrania wygasł albo wymaga aplikacji.', errorCode: code }))
             hls.destroy()
+            return
+          }
+          if (!vod && code === 404 && hls.levels.length === 0 && curSrc.endsWith('/master.m3u8')) {
+            curSrc = curSrc.replace(/master\.m3u8$/, 'index.m3u8')
+            hls.loadSource(curSrc)
             return
           }
           if (vod && code === 404 && retries >= 4) {
