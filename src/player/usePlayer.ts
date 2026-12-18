@@ -465,7 +465,19 @@ export function usePlayer(
   const outsideLiveWindow = (video: HTMLVideoElement): boolean => {
     const seek = video.seekable
     if (!seek.length) return true
-    return video.currentTime < seek.start(0) + 0.5
+    if (video.currentTime < seek.start(0) + 0.5) return true
+    // Firefox bywa nieprecyzyjny z `seekable` na żywo: sprawdzamy wprost, czy fragment tuż za zbuforowanym końcem
+    // nadal jest w playliście. Jeśli okno uciekło dalej, po wznowieniu doszłoby do dziury i kółka bez końca.
+    const hls = hlsRef.current
+    const frags = hls && hls.currentLevel >= 0 ? hls.levels[hls.currentLevel]?.details?.fragments : undefined
+    if (frags?.length) {
+      let end = video.currentTime
+      for (let i = 0; i < video.buffered.length; i++) {
+        if (video.currentTime >= video.buffered.start(i) - 0.1 && video.currentTime <= video.buffered.end(i)) end = video.buffered.end(i)
+      }
+      if (end < frags[0].start - 0.1) return true
+    }
+    return false
   }
 
   const api: UsePlayer = {
