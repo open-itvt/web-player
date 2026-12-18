@@ -397,7 +397,17 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
 
           <div className="bottom">
             <div className="seekrow">
-              <input
+              <div className="seekwrap">
+                <div className="bufmap" aria-hidden="true">
+                  {s.buffered.map((r, i) => {
+                    const span = s.windowEnd - s.windowStart
+                    const a = Math.max(r.start, s.windowStart)
+                    const b = Math.min(r.end, s.windowEnd)
+                    if (span <= 0 || b <= a) return null
+                    return <span key={i} style={{ left: `${((a - s.windowStart) / span) * 100}%`, width: `${((b - a) / span) * 100}%` }} />
+                  })}
+                </div>
+                <input
                 type="range"
                 min={s.windowStart}
                 max={Math.max(s.windowEnd, s.windowStart + 1)}
@@ -408,6 +418,7 @@ export default function Player({ channel, channels, epg, onSelect, onRefreshEpg,
                 onChange={(e) => player.seekTo(Number(e.target.value))}
                 aria-label="Pozycja w oknie wstecz"
               />
+              </div>
               {!isVod && !s.isLive && (
                 <button className="live-btn behind" onClick={player.goLive}>
                   OGLĄDAJ NA ŻYWO

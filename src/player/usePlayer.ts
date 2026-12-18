@@ -45,6 +45,8 @@ export interface PlayerSnapshot {
   activeCaption: number
   bandwidth: number
   bufferAhead: number
+  /** zakresy już załadowane do bufora (s), do szarego paska na osi */
+  buffered: { start: number; end: number }[]
   dropped: number
   mode: 'hls.js' | 'native'
 }
@@ -70,6 +72,7 @@ const EMPTY: PlayerSnapshot = {
   activeCaption: -1,
   bandwidth: 0,
   bufferAhead: 0,
+  buffered: [],
   dropped: 0,
   mode: 'hls.js',
 }
@@ -95,6 +98,11 @@ function vodHlsConfig(startAt: number) {
       },
     },
   }
+}
+
+/** Czy dwa zestawy zakresów bufora są takie same (z dokładnością do 0,5 s) — unikamy zbędnych renderów. */
+function sameRanges(a: { start: number; end: number }[], b: { start: number; end: number }[]): boolean {
+  return a.length === b.length && a.every((r, i) => Math.abs(r.start - b[i].start) < 0.5 && Math.abs(r.end - b[i].end) < 0.5)
 }
 
 /** Powyżej tylu sekund za żywą krawędzią pokazujemy przycisk „Oglądaj na żywo”. */
@@ -128,9 +136,10 @@ export function hlsVodConfig(startAt = 0) {
     ...(startAt > 0 ? { startPosition: startAt } : {}),
     enableWorker: true,
     lowLatencyMode: false,
-    backBufferLength: 60,
-    maxBufferLength: 30,
-    maxMaxBufferLength: 60,
+    backBufferLength: 90,
+    // jak na YouTube: ładujemy z wyprzedzeniem ~2 min (do 3 min), a nie całość — resztę dociągamy podczas oglądania i przewijania
+    maxBufferLength: 120,
+    maxMaxBufferLength: 180,
     abrEwmaDefaultEstimate: 2_500_000,
     abrBandWidthFactor: 0.9,
     abrBandWidthUpFactor: 0.65,
@@ -407,6 +416,8 @@ export function usePlayer(
       for (let i = 0; i < video.buffered.length; i++) {
         if (video.currentTime >= video.buffered.start(i) && video.currentTime <= video.buffered.end(i)) ahead = video.buffered.end(i) - video.currentTime
       }
+      const ranges: { start: number; end: number }[] = []
+      for (let i = 0; i < video.buffered.length; i++) ranges.push({ start: video.buffered.start(i), end: video.buffered.end(i) })
       // watchdog: zawieszony bufor -> restart ładowania; na żywo szybciej, a gdy to nie pomaga (np. po zmianie numeracji
       // playlisty po restarcie pakowacza) odbudowujemy playera od zera
       if (video.readyState < 3 && !video.paused && !video.ended) {
@@ -439,6 +450,7 @@ export function usePlayer(
               isLive: !vod && behind <= LIVE_THRESHOLD_S,
               bandwidth: hls?.bandwidthEstimate ?? 0,
               bufferAhead: ahead,
+              buffered: sameRanges(s.buffered, ranges) ? s.buffered : ranges,
               dropped: q?.droppedVideoFrames ?? 0,
               playing: !video.paused,
               activeLevel: hls && hls.currentLevel >= 0 ? optsRef.current.findIndex((o) => o.height === hls.levels[hls.currentLevel]?.height) : s.activeLevel,
