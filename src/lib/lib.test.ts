@@ -168,13 +168,14 @@ describe('trusted hosts for Exclusive tokens', () => {
   it('top-level pages and the desktop app origins are trusted, other frames are not', async () => {
     const { isTrustedHost, isTrustedMessage } = await import('./host')
     const trusted = ['tauri://localhost', 'http://tauri.localhost', 'https://desktop-app.itvt.xyz']
-    expect(isTrustedHost({ topLevel: true, ancestors: [], referrerOrigin: null }, trusted)).toBe(true)
-    expect(isTrustedHost({ topLevel: false, ancestors: ['tauri://localhost'], referrerOrigin: null }, trusted)).toBe(true)
-    expect(isTrustedHost({ topLevel: false, ancestors: ['https://desktop-app.itvt.xyz'], referrerOrigin: null }, trusted)).toBe(true)
-    expect(isTrustedHost({ topLevel: false, ancestors: ['https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
-    expect(isTrustedHost({ topLevel: false, ancestors: ['tauri://localhost', 'https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
-    expect(isTrustedHost({ topLevel: false, ancestors: [], referrerOrigin: 'https://vod.itvt.xyz' }, trusted)).toBe(false)
-    expect(isTrustedHost({ topLevel: false, ancestors: [], referrerOrigin: null }, trusted)).toBe(false) // brak informacji = odmowa
+    expect(isTrustedHost({ topLevel: true, app: true, ancestors: [], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: true, app: false, ancestors: [], referrerOrigin: null }, trusted)).toBe(false) // zwykła karta z linkiem
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: ['tauri://localhost'], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: ['https://desktop-app.itvt.xyz'], referrerOrigin: null }, trusted)).toBe(true)
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: ['https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: ['tauri://localhost', 'https://evil.example'], referrerOrigin: null }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: [], referrerOrigin: 'https://vod.itvt.xyz' }, trusted)).toBe(false)
+    expect(isTrustedHost({ topLevel: false, app: false, ancestors: [], referrerOrigin: null }, trusted)).toBe(false) // brak informacji = odmowa
     const win = { parent: { id: 'p' } }
     expect(isTrustedMessage({ origin: 'https://player-itv.itvt.xyz', source: win }, win, trusted)).toBe(true) // WebView wstrzykuje JS
     expect(isTrustedMessage({ origin: 'tauri://localhost', source: win.parent }, win, trusted)).toBe(true)
@@ -262,5 +263,53 @@ describe('API v=3', () => {
     applyServerTime(undefined) // brak pola nie psuje
     expect(serverSkewMs).toBe(-4_000_000)
     applyServerTime(1000, 1_000_000)
+  })
+})
+
+import { openSession, resetSession, sessionAuth, slugFromTicket } from './session'
+
+describe('sesja Exclusive', () => {
+  const b64u = (o: unknown) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const ticket = `${b64u({ v: 2, s: 'tajny', t: 'ticket' })}.c2ln`
+  const resp = (status: number, body?: unknown) => ({ status, json: async () => body }) as unknown as Response
+
+  it('slug z biletu, odrzuca śmieci', () => {
+    expect(slugFromTicket(ticket)).toBe('tajny')
+    expect(slugFromTicket('x')).toBeNull()
+    expect(slugFromTicket(`${b64u({ s: '../x' })}.c2ln`)).toBeNull()
+  })
+
+  it('bez dowodu od hosta nie wysyła biletu', async () => {
+    resetSession()
+    let called = false
+    const r = await openSession('tajny', ticket, async () => null, (async () => { called = true; return resp(204) }) as never)
+    expect(r).toEqual({ ok: false, status: 0 })
+    expect(called).toBe(false)
+    expect(sessionAuth.active).toBe(false)
+  })
+
+  it('204: ciasteczko, bez Bearera; POST z credentials i dowodem', async () => {
+    resetSession()
+    let init: RequestInit | undefined
+    let url = ''
+    const r = await openSession('tajny', ticket, async () => ({ 'X-App-Proof': 'p', 'X-App-Nonce': 'n', 'X-App-Timestamp': '1' }),
+      (async (u: string, i: RequestInit) => { url = u; init = i; return resp(204) }) as never, () => 1000)
+    expect(r).toEqual({ ok: true, expiresAt: 2800 })
+    expect(url).toMatch(/\/vod\/tajny\/session$/)
+    expect(init?.credentials).toBe('include')
+    expect((init?.headers as Record<string, string>)['X-App-Proof']).toBe('p')
+    expect(JSON.parse(init?.body as string)).toEqual({ ticket })
+    expect(sessionAuth).toEqual({ active: true, bearer: null })
+  })
+
+  it('200 (desktop): token trafia do Bearera, termin z odpowiedzi; 403/401 to błąd', async () => {
+    resetSession()
+    const proof = async () => ({ 'X-App-Proof': 'p' })
+    const ok = await openSession('tajny', ticket, proof, (async () => resp(200, { sessionToken: 'tok', expiresAt: 5000 })) as never)
+    expect(ok).toEqual({ ok: true, expiresAt: 5000 })
+    expect(sessionAuth.bearer).toBe('tok')
+    resetSession()
+    expect(await openSession('tajny', ticket, proof, (async () => resp(401)) as never)).toEqual({ ok: false, status: 401 })
+    expect(sessionAuth.active).toBe(false)
   })
 })

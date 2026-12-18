@@ -33,9 +33,9 @@ const safePath = (url: string): string => {
 
 let seq = 0
 
-/** Prosi hosta o dowód; null, gdy host nie odpowie w czasie (żądanie klucza pójdzie bez dowodu i serwer je odrzuci). */
-export const requestKeyProof: ProofRequester = (url) =>
-  new Promise((resolve) => {
+/** Wspólna wymiana z hostem: wysyła `type`, czeka na `replyType` z tym samym reqId (tylko od zaufanego nadawcy). */
+function askHost(type: string, replyType: string, payload: Record<string, unknown>): Promise<ProofHeaders | null> {
+  return new Promise((resolve) => {
     const reqId = `k${Date.now().toString(36)}${++seq}`
     const done = (v: ProofHeaders | null) => {
       window.clearTimeout(timer)
@@ -44,12 +44,22 @@ export const requestKeyProof: ProofRequester = (url) =>
     }
     const on = (e: MessageEvent) => {
       const d = e.data as { type?: string; reqId?: string; headers?: unknown } | null
-      if (!d || d.type !== 'keyProof' || d.reqId !== reqId || !isTrustedMessage(e)) return
+      if (!d || d.type !== replyType || d.reqId !== reqId || !isTrustedMessage(e)) return
       done(pickProofHeaders(d.headers))
     }
     const timer = window.setTimeout(() => done(null), KEY_PROOF_TIMEOUT_MS)
     window.addEventListener('message', on)
-    // slug = temat podpisu (itvt-key-v1.<slug>…), host nie musi parsować adresu
-    const slug = /^\/vod\/([^/]+)\/key$/.exec(safePath(url))?.[1]
-    toHost({ type: 'key-proof', reqId, url, ...(slug ? { slug } : {}) })
+    toHost({ type, reqId, ...payload })
   })
+}
+
+/** Prosi hosta o dowód dla klucza AES; null, gdy host nie odpowie w czasie (żądanie pójdzie bez dowodu i serwer je odrzuci). */
+export const requestKeyProof: ProofRequester = (url) => {
+  // slug = temat podpisu (itvt-key-v1.<slug>…), host nie musi parsować adresu
+  const slug = /^\/vod\/([^/]+)\/key$/.exec(safePath(url))?.[1]
+  return askHost('key-proof', 'keyProof', { url, ...(slug ? { slug } : {}) })
+}
+
+/** Dowód dla POST /vod/<slug>/session (podpis `itvt-session-v1.`+slug+timestamp+nonce robi host). */
+export const requestSessionProof = (slug: string): Promise<ProofHeaders | null> =>
+  askHost('session-proof', 'sessionProof', { slug })

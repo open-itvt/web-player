@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Channel } from '../lib/channels'
 import { formatDay, formatTime } from '../lib/format'
 import { isTrustedHost, isTrustedMessage, toHost } from '../lib/host'
+import { openSession, resetSession, slugFromTicket } from '../lib/session'
 import { parsePlayUrl, urlFromToken } from '../lib/playToken'
 import { fetchVodList, isLocked, odyseeEmbedUrl, resolveVod, serverSkewMs, vodHlsUrl, vodThumbUrl, type VodItem } from '../lib/vod'
 import { useMobilePage } from './MobilePage'
@@ -65,6 +66,8 @@ export default function VodPage({ id }: { id: string }) {
   const [items, setItems] = useState<VodItem[] | null | undefined>(undefined) // undefined = jeszcze się ładuje
   const [playUrl, setPlayUrl] = useState<string | null>(takePlayParam)
   const [now, setNow] = useState(() => Date.now())
+  /** sesja Exclusive otwarta z biletu od aplikacji: gramy z czystego adresu, bez tokenu w URL */
+  const [session, setSession] = useState<{ slug: string; expiresAt: number } | null>(null)
   const mobilePage = useMobilePage()
 
   useEffect(() => {
@@ -78,14 +81,26 @@ export default function VodPage({ id }: { id: string }) {
   // nowy / odświeżony adres od aplikacji: {type:'playUrl', url}
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: unknown; token?: unknown } | null
+      const d = e.data as { type?: string; url?: unknown; token?: unknown; ticket?: unknown; slug?: unknown } | null
       if (!d || !isTrustedMessage(e)) return
       if (d.type === 'playUrl' && typeof d.url === 'string') setPlayUrl(d.url)
       if (d.type === 'playToken' && typeof d.token === 'string') setPlayUrl(urlFromToken(d.token))
+      if (d.type === 'session' && typeof d.ticket === 'string') {
+        const ticket = d.ticket
+        const slug = slugFromTicket(ticket) ?? (typeof d.slug === 'string' && /^[A-Za-z0-9_.-]+$/.test(d.slug) ? d.slug : null)
+        if (!slug) return
+        void openSession(slug, ticket).then((r) => {
+          if (r.ok) setSession({ slug, expiresAt: r.expiresAt })
+          else toHost({ type: 'session-failed', id, status: r.status })
+        })
+      }
     }
     window.addEventListener('message', on)
     return () => window.removeEventListener('message', on)
-  }, [])
+  }, [id])
+
+  // wychodząc ze strony kasujemy sesję w pamięci (ciasteczko wygaśnie samo)
+  useEffect(() => resetSession, [])
 
   const item = useMemo(() => (items === undefined ? null : resolveVod(items, id)), [items, id])
   const info = useMemo(() => {
@@ -93,6 +108,9 @@ export default function VodPage({ id }: { id: string }) {
     // adres musi dotyczyć tego nagrania (token na inny slug nie odblokowuje tego)
     return p && item && (!item.slug || item.slug === p.slug) ? p : null
   }, [playUrl, item])
+
+  // sesja dotyczy tego nagrania, jeśli slug się zgadza (zapowiedź Exclusive nie zna sluga: ufamy hostowi, który podpisał bilet)
+  const activeSession = session && (!item?.slug || item.slug === session.slug) ? session : null
 
   // po `publicAt` odblokowujemy bez odświeżania strony i pobieramy pełne dane (z adresem)
   useEffect(() => {
@@ -115,7 +133,19 @@ export default function VodPage({ id }: { id: string }) {
     return () => window.clearTimeout(t)
   }, [info, id])
 
-  const onDenied = useCallback(() => toHost({ type: 'needs-token', id, reason: info ? 'expired' : 'missing' }), [id, info])
+  // sesja: nowy bilet 2–5 min przed końcem (losowo), host odeśle {type:'session', ticket}; ciasteczko podmieni się bez przerwy w graniu
+  useEffect(() => {
+    if (!activeSession) return
+    const lead = 120 + Math.random() * 180
+    const ms = (activeSession.expiresAt - lead) * 1000 - Date.now()
+    const t = window.setTimeout(() => toHost({ type: 'session-expiring', id, expiresAt: activeSession.expiresAt }), Math.max(0, ms))
+    return () => window.clearTimeout(t)
+  }, [activeSession, id])
+
+  const onDenied = useCallback(
+    () => toHost({ type: 'needs-token', id, reason: info || activeSession ? 'expired' : 'missing' }),
+    [id, info, activeSession],
+  )
 
   const channel = useMemo<Channel>(() => ({ slug: 'vod', name: item?.title ?? id, keys: [] }), [item, id])
 
@@ -148,10 +178,10 @@ export default function VodPage({ id }: { id: string }) {
   }
 
   // Exclusive bez ważnego tokenu: nic nie ładujemy
-  if (isLocked(item, now + serverSkewMs) && !info) return <Locked item={item} id={id} />
+  if (isLocked(item, now + serverSkewMs) && !info && !activeSession) return <Locked item={item} id={id} />
 
-  const slug = info?.slug ?? item.slug ?? item.id
-  const src = info ? info.url : vodHlsUrl(slug)
+  const slug = info?.slug ?? activeSession?.slug ?? item.slug ?? item.id
+  const src = info ? info.url : vodHlsUrl(slug) // sesja: czysty adres, dostęp daje ciasteczko
   const subtitle = [item.duration ? clock(item.duration) : '', dateLabel(item.releaseTime)].filter(Boolean).join(' · ')
   const player = (
     <Player
@@ -165,7 +195,7 @@ export default function VodPage({ id }: { id: string }) {
         src,
         poster: vodThumbUrl(slug),
         onDenied,
-        deniedMessage: info
+        deniedMessage: info || activeSession
           ? 'Link do nagrania wygasł. Otwórz je ponownie w aplikacji.'
           : 'To nagranie jest dostępne w aplikacji iTVT.',
       }}

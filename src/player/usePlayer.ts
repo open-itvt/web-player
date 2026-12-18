@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import Hls, { type Level } from 'hls.js'
 import type { Prefs, QualityPref } from '../lib/prefs'
 import { VOD_BASE } from '../lib/config'
+import { sessionAuth } from '../lib/session'
 import { requestKeyProof } from '../lib/keyProof'
 import { withKeyProof } from './keyLoader'
 
@@ -78,6 +79,13 @@ function vodHlsConfig(startAt: number) {
   return {
     ...hlsVodConfig(startAt),
     loader: withKeyProof(requestKeyProof, new URL(VOD_BASE).origin),
+    // sesja Exclusive: ciasteczko (credentials) i opcjonalnie Bearer — tylko do własnego proxy VOD i tylko gdy sesja jest otwarta
+    // (publiczne VOD odpowiada CORS „*”, z credentials przeglądarka by je odrzuciła)
+    xhrSetup: (xhr: XMLHttpRequest, url: string) => {
+      if (!sessionAuth.active || !url.startsWith(VOD_BASE + '/')) return
+      xhr.withCredentials = true
+      if (sessionAuth.bearer) xhr.setRequestHeader('Authorization', `Bearer ${sessionAuth.bearer}`)
+    },
     keyLoadPolicy: {
       default: {
         maxTimeToFirstByteMs: 8000,
