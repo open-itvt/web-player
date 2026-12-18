@@ -200,6 +200,7 @@ export function usePlayer(
   const optsRef = useRef<QualityOption[]>([])
   const [nonce, setNonce] = useState(0)
   const stallSince = useRef<number | null>(null)
+  const stallCount = useRef(0) // kolejne zawieszenia bez odzysku obrazu (live): przy 2. odbudowujemy playera
 
   const applyCap = useCallback(() => {
     const hls = hlsRef.current
@@ -232,6 +233,7 @@ export function usePlayer(
     let cleanupRetry = () => {}
     setState({ ...EMPTY })
     stallSince.current = null
+    stallCount.current = 0
     video.volume = prefsRef.current.volume
     video.muted = prefsRef.current.muted
 
@@ -390,16 +392,24 @@ export function usePlayer(
       for (let i = 0; i < video.buffered.length; i++) {
         if (video.currentTime >= video.buffered.start(i) && video.currentTime <= video.buffered.end(i)) ahead = video.buffered.end(i) - video.currentTime
       }
-      // watchdog: zawieszony bufor > 10 s -> restart ładowania
+      // watchdog: zawieszony bufor -> restart ładowania; na żywo szybciej, a gdy to nie pomaga (np. po zmianie numeracji
+      // playlisty po restarcie pakowacza) odbudowujemy playera od zera
       if (video.readyState < 3 && !video.paused && !video.ended) {
         stallSince.current ??= Date.now()
-        if (Date.now() - stallSince.current > 10000) {
+        if (Date.now() - stallSince.current > (vod ? 10000 : 6000)) {
           stallSince.current = Date.now()
-          hls?.startLoad()
+          stallCount.current += 1
+          if (!vod && stallCount.current >= 2) {
+            stallCount.current = 0
+            setNonce((n) => n + 1)
+            return
+          }
+          hls?.startLoad(vod ? video.currentTime : -1)
           if (hls && !vod && behind > 4) video.currentTime = Math.max(ws, edge - 2)
         }
       } else {
         stallSince.current = null
+        if (video.readyState >= 3) stallCount.current = 0
       }
       setState((s) =>
         s.error
@@ -451,6 +461,13 @@ export function usePlayer(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vod])
 
+  /** Czy pozycja pauzy nie ma już danych w oknie playlisty (po dłuższej pauzie okno ucieka do przodu). */
+  const outsideLiveWindow = (video: HTMLVideoElement): boolean => {
+    const seek = video.seekable
+    if (!seek.length) return true
+    return video.currentTime < seek.start(0) + 0.5
+  }
+
   const api: UsePlayer = {
     state,
     togglePlay: () => {
@@ -458,11 +475,16 @@ export function usePlayer(
       if (!video) return
       if (video.paused) {
         video.muted = prefsRef.current.muted
+        if (!vod && outsideLiveWindow(video)) goLive() // miejsce pauzy wypadło z okna playlisty: skocz na żywo
         void video.play().catch(() => undefined)
         setState((s) => ({ ...s, needsGesture: false }))
       } else video.pause()
     },
-    play: () => void v()?.play().catch(() => undefined),
+    play: () => {
+      const video = v()
+      if (video && !vod && video.paused && outsideLiveWindow(video)) goLive()
+      void video?.play().catch(() => undefined)
+    },
     pause: () => v()?.pause(),
     seekTo: (t) => {
       const video = v()
