@@ -229,6 +229,7 @@ export function usePlayer(
     const video = videoRef.current
     if (!video || !src) return
     let disposed = false
+    let cleanupRetry = () => {}
     setState({ ...EMPTY })
     stallSince.current = null
     video.volume = prefsRef.current.volume
@@ -287,23 +288,50 @@ export function usePlayer(
         hls.subtitleDisplay = active >= 0
         setState((s) => ({ ...s, captionTracks: tracks, activeCaption: active }))
       })
+      // Ponawianie po zerwaniu: kanał na żywo i nagranie wracają same (live od krawędzi, VOD od miejsca, w którym stanęło).
+      // 401/403 w nagraniu to wygasły token (Exclusive) — tego nie ponawiamy, odświeża go aplikacja (nowe `src`).
+      let retries = 0
+      let retryTimer: number | undefined
+      const MAX_QUIET_RETRIES = 15 // po tylu próbach pokazujemy komunikat, ale dalej próbujemy
+      let pending = false // jedna próba naraz: kilka błędów z jednego żądania nie podbija licznika
+      const scheduleRetry = () => {
+        if (pending) return
+        pending = true
+        retries += 1
+        setState((s) => ({ ...s, buffering: true }))
+        if (retries > MAX_QUIET_RETRIES) {
+          const msg = vod ? 'Brak połączenia z nagraniem. Próbuję ponownie…' : 'Kanał w tej chwili nic nie nadaje'
+          setState((s) => ({ ...s, error: msg }))
+        }
+        window.clearTimeout(retryTimer)
+        retryTimer = window.setTimeout(() => {
+          pending = false
+          if (disposed) return
+          if (hls.levels.length === 0) hls.loadSource(src) // manifest się nie pobrał: od nowa
+          else hls.startLoad(vod ? video.currentTime : -1)
+        }, Math.min(1000 * retries, 5000))
+      }
+      // obraz wrócił: zerujemy licznik i zdejmujemy komunikat
+      hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        if (retries === 0) return
+        retries = 0
+        setState((s) => (s.error ? { ...s, error: null, errorCode: 0 } : s))
+      })
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (disposed || !data.fatal) return
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          // 404 / brak manifestu = kanał offline; pozostałe błędy sieci spróbuj wznowić
           const code = data.response?.code
-          if (code === 404 || code === 403 || code === 401) {
-            const msg = vod
-              ? code === 404
-                ? 'Nie znaleziono nagrania.'
-                : 'Dostęp do nagrania wygasł albo wymaga aplikacji.'
-              : 'Kanał w tej chwili nic nie nadaje'
-            setState((s) => ({ ...s, error: msg, errorCode: code }))
+          if (vod && (code === 401 || code === 403)) {
+            setState((s) => ({ ...s, error: 'Dostęp do nagrania wygasł albo wymaga aplikacji.', errorCode: code }))
             hls.destroy()
             return
           }
-          setState((s) => ({ ...s, buffering: true }))
-          setTimeout(() => !disposed && hls.startLoad(), 1000)
+          if (vod && code === 404 && retries >= 4) {
+            setState((s) => ({ ...s, error: 'Nie znaleziono nagrania.', errorCode: 404 }))
+            hls.destroy()
+            return
+          }
+          scheduleRetry()
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           hls.recoverMediaError()
         } else {
@@ -311,6 +339,7 @@ export function usePlayer(
           hls.destroy()
         }
       })
+      cleanupRetry = () => window.clearTimeout(retryTimer)
       hls.attachMedia(video)
       hls.loadSource(src)
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -394,6 +423,7 @@ export function usePlayer(
 
     return () => {
       disposed = true
+      cleanupRetry()
       window.clearInterval(tick)
       window.removeEventListener('online', online)
       video.removeEventListener('waiting', onWaiting)
