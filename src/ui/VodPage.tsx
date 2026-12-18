@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Channel } from '../lib/channels'
 import { formatDay, formatTime } from '../lib/format'
 import { isTrustedHost, isTrustedMessage, toHost } from '../lib/host'
-import { openSession, resetSession, slugFromTicket } from '../lib/session'
+import { openSession, resetSession, sessionAuth, slugFromTicket } from '../lib/session'
 import { parsePlayUrl, urlFromToken } from '../lib/playToken'
 import { fetchVodList, isLocked, odyseeEmbedUrl, resolveVod, serverSkewMs, vodHlsUrl, vodThumbUrl, type VodItem } from '../lib/vod'
 import { useMobilePage } from './MobilePage'
@@ -81,10 +81,16 @@ export default function VodPage({ id }: { id: string }) {
   // nowy / odświeżony adres od aplikacji: {type:'playUrl', url}
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      const d = e.data as { type?: string; url?: unknown; token?: unknown; ticket?: unknown; slug?: unknown } | null
+      const d = e.data as { type?: string; url?: unknown; token?: unknown; ticket?: unknown; slug?: unknown; bearer?: unknown; expiresAt?: unknown } | null
       if (!d || !isTrustedMessage(e)) return
       if (d.type === 'playUrl' && typeof d.url === 'string') setPlayUrl(d.url)
       if (d.type === 'playToken' && typeof d.token === 'string') setPlayUrl(urlFromToken(d.token))
+      // wariant B: sesję założył host (np. ciasteczko w CookieManager); player tylko włącza credentials i pilnuje terminu
+      if (d.type === 'sessionReady' && typeof d.slug === 'string' && /^[A-Za-z0-9_.-]+$/.test(d.slug)) {
+        sessionAuth.active = true
+        sessionAuth.bearer = typeof d.bearer === 'string' ? d.bearer : null
+        setSession({ slug: d.slug, expiresAt: typeof d.expiresAt === 'number' ? d.expiresAt : Date.now() / 1000 + 1800 })
+      }
       if (d.type === 'session' && typeof d.ticket === 'string') {
         const ticket = d.ticket
         const slug = slugFromTicket(ticket) ?? (typeof d.slug === 'string' && /^[A-Za-z0-9_.-]+$/.test(d.slug) ? d.slug : null)
